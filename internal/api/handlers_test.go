@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/stuttgart-things/claim-machinery-api/internal/claimtemplate"
 )
 
 // testdataDir returns the absolute path to the shared claimtemplate testdata directory.
@@ -214,4 +217,41 @@ func TestReadyCheckFollowsProfilesPending(t *testing.T) {
 	w = get("/ready")
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), `"profiles":"loaded"`)
+}
+
+// TestHealthShowsInvalidTemplates (#154): a template refused for a
+// widening profile shows up in /health, which stays 200.
+func TestHealthShowsInvalidTemplates(t *testing.T) {
+	bad := filepath.Join(t.TempDir(), "bad.yaml")
+	require.NoError(t, os.WriteFile(bad, []byte(`apiVersion: resources.stuttgart-things.com/v1alpha1
+kind: ClaimTemplate
+metadata:
+  name: health-invalid-profile
+spec:
+  type: xr-test
+  source: oci://example/x
+  parameters:
+    - name: size
+      type: string
+      enum: [small, medium]
+  profiles:
+    - roles: [backstage-developer]
+      parameters:
+        size: {enum: [small, xxl]}
+`), 0o600))
+	_, err := claimtemplate.LoadClaimTemplate(bad)
+	require.Error(t, err)
+
+	server, err := NewServer(testdataDir(t))
+	require.NoError(t, err)
+	w := httptest.NewRecorder()
+	server.router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/health", nil))
+	assert.Equal(t, http.StatusOK, w.Code)
+	var body struct {
+		Status           string            `json:"status"`
+		InvalidTemplates map[string]string `json:"invalidTemplates"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	assert.Equal(t, "healthy", body.Status)
+	assert.Contains(t, body.InvalidTemplates["health-invalid-profile"], "enum value xxl is not allowed")
 }

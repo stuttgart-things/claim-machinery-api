@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"html"
 	"log"
@@ -328,7 +329,13 @@ func (s *Server) profilesState() string {
 func (s *Server) healthCheck(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_, _ = fmt.Fprintf(w, `{"status":"healthy","profiles":"%s","timestamp":"%s"}`, s.profilesState(), time.Now().Format(time.RFC3339))
+	body := map[string]interface{}{"status": "healthy", "profiles": s.profilesState(), "timestamp": time.Now().Format(time.RFC3339)}
+	// templates refused for a profile that widens them (#154): still
+	// healthy (the others serve), but visible
+	if inv := claimtemplate.Invalid(); len(inv) > 0 {
+		body["invalidTemplates"] = inv
+	}
+	_ = json.NewEncoder(w).Encode(body)
 }
 
 // readyCheck answers 200 once the configured profiles are loaded and 503 while

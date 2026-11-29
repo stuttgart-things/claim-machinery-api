@@ -12,7 +12,17 @@ paths:
         '200':
           description: OK
           content:
-            application/json: {}
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string, example: healthy}
+                  profiles: {type: string, enum: [pending, loaded]}
+                  timestamp: {type: string, format: date-time}
+                  invalidTemplates:
+                    type: object
+                    description: Templates not loaded because a role profile widens them (#154), name => reason. Absent when there are none.
+                    additionalProperties: {type: string}
   /api/v1/claim-templates:
     get:
       summary: List claim templates
