@@ -349,6 +349,41 @@ token, so Backstage shows the order under the right user and group:
 - `AUTH_ADMIN_ROLES` (comma list, e.g. `backstage-platform`) may name any
   owner and order every template whatever its `orderRoles`
 
+**Role profiles: reduced forms per role (#154).** A template can narrow its
+form for some roles. Profiles are checked top to bottom, the first naming one
+of the caller's roles applies (`"*"` = any role, as the last entry); admins
+(`AUTH_ADMIN_ROLES`) get the full template, and a role no profile names gets
+it too (if it may order: `orderRoles`). Usernames never go into templates:
+unlock a user by giving them a role in ZITADEL.
+
+```yaml
+spec:
+  orderRoles: [backstage-developer, backstage-platform]
+  profiles:
+    - roles: [backstage-developer]
+      parameters:
+        size:      {enum: [small, medium]}   # subset of the template's enum
+        lab:       {fixed: labul-proxmox}    # set and hidden; another value refused
+        use_case:  {enum: [baseos, dev]}
+        dev_go_version: {hidden: true}       # keeps the template's default
+        name:      {pattern: "^dev-", maxLength: 20}  # in addition to the template's own
+    - roles: [backstage-team-hill-valley]
+      parameters:
+        size: {enum: [small, medium, large]}
+```
+
+A profile may **only narrow**: `enum` values and `fixed` must be allowed by
+the template (enum, pattern, length, type), `hidden` needs a template default,
+`pattern` applies in addition to the template's, `minLength`/`maxLength` only
+stricter. Fields bound to the login (`identity`) cannot be `fixed` or
+`hidden`. A profile that widens the template, names an unknown parameter or
+can never apply (after a `"*"` profile) makes the template **invalid**: it is
+not loaded, the loader logs why, and `GET /health` lists it under
+`invalidTemplates` (still 200: the other templates serve).
+
+_Status: the data model and its validation. The effective schema per caller,
+the filtered list and the check on order follow (#154)._
+
 Clients can see what `owner` accepts (#147): with a bearer token,
 `GET /api/v1/claim-templates/{name}` sets `allowedOwners` (the login's ref,
 then its groups) and `anyOwner` (an admin) on `identity: owner` parameters,

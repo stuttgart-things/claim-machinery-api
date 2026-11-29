@@ -34,6 +34,13 @@ type ClaimTemplateSpec struct {
 	// orderer needs one to order this template, in addition to the global
 	// AUTH_ORDER_ROLES; admins (AUTH_ADMIN_ROLES) always may (#122).
 	OrderRoles []string `yaml:"orderRoles,omitempty" json:"orderRoles,omitempty"`
+
+	// Profiles narrow the form per role (#154): checked top to bottom, the
+	// first one naming one of the caller's roles applies ("*" matches any
+	// role, as the last entry); admins get the full template. A profile
+	// only narrows the template (CheckProfiles): a template whose profile
+	// widens it is not loaded. See profiles.go.
+	Profiles []RoleProfile `yaml:"profiles,omitempty" json:"profiles,omitempty"`
 }
 
 // SecretTemplate defines a Kubernetes Secret that accompanies the rendered template.
