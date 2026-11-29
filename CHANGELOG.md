@@ -1,3 +1,10 @@
+# [0.34.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.33.0...v0.34.0) (2026-11-29)
+
+
+### Features
+
+* **templates:** role profiles in templates, only narrowing, validated at load ([#154](https://github.com/stuttgart-things/claim-machinery-api/issues/154)) ([#156](https://github.com/stuttgart-things/claim-machinery-api/issues/156)) ([b78a476](https://github.com/stuttgart-things/claim-machinery-api/commit/b78a47601246ff24e3891b458388479e20ced395))
+
 # [0.33.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.32.0...v0.33.0) (2026-11-28)
 
 
