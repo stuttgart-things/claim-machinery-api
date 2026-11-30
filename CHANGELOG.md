@@ -1,3 +1,10 @@
+# [0.36.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.35.0...v0.36.0) (2026-11-30)
+
+
+### Features
+
+* **auth:** retire the backstage-beta- prefix, a team role never maps onto an unlock or explicit role group ([#161](https://github.com/stuttgart-things/claim-machinery-api/issues/161)) ([2671cb5](https://github.com/stuttgart-things/claim-machinery-api/commit/2671cb5a05a4545d33ba7760cfe2039003897866))
+
 # [0.35.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.34.0...v0.35.0) (2026-11-30)
 
 
