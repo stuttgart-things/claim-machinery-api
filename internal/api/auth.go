@@ -106,11 +106,22 @@ type WhoamiResponse struct {
 	Admin      bool     `json:"admin"`
 	// MayOrder is false when AUTH_ORDER_ROLES excludes the caller.
 	MayOrder bool `json:"mayOrder"`
+	// Templates are the templates the caller may order, by name, each
+	// with the profile that applies to it (#154).
+	Templates []WhoamiTemplate `json:"templates"`
+}
+
+// WhoamiTemplate is a template the caller may order and its profile.
+type WhoamiTemplate struct {
+	Name    string      `json:"name"`
+	Title   string      `json:"title,omitempty"`
+	Profile ProfileView `json:"profile"`
 }
 
 // whoami returns the bearer token's identity (GET /api/v1/whoami); 404
 // while order auth is off.
 func (s *Server) whoami(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Vary", "Authorization")
 	if s.auth == nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusNotFound)
@@ -139,6 +150,15 @@ func (s *Server) whoami(w http.ResponseWriter, r *http.Request) {
 		Groups:     cfg.Groups(id),
 		Admin:      cfg.IsAdmin(id),
 		MayOrder:   mayOrder,
+		Templates:  []WhoamiTemplate{},
+	}
+	rd := reader{id: &id, orderRole: mayOrder}
+	for _, tmpl := range s.sortedTemplates() {
+		if !rd.mayOrder(tmpl, cfg) {
+			continue
+		}
+		_, pv := profileOf(tmpl, cfg, id)
+		resp.Templates = append(resp.Templates, WhoamiTemplate{Name: tmpl.Metadata.Name, Title: tmpl.Metadata.Title, Profile: pv})
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(resp)

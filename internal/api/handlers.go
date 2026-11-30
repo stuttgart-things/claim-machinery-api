@@ -30,35 +30,64 @@ type OrderResponse struct {
 	Rendered   string                 `json:"rendered"`
 }
 
-// ClaimTemplateListResponse wraps templates for list endpoint
+// ClaimTemplateListResponse wraps templates for list endpoint. Items are
+// claimtemplate.ClaimTemplate without a token, TemplateView with one (#154).
 type ClaimTemplateListResponse struct {
-	APIVersion string                        `json:"apiVersion"`
-	Kind       string                        `json:"kind"`
-	Items      []claimtemplate.ClaimTemplate `json:"items"`
+	APIVersion string        `json:"apiVersion"`
+	Kind       string        `json:"kind"`
+	Items      []interface{} `json:"items"`
 }
 
-// listTemplates returns all available claim templates
+// listTemplates returns the claim templates, by name: all of them without a
+// token (none with AUTH_LIST_REQUIRES_TOKEN), with a token those the caller
+// may order, each as its profile narrows it (#154).
 func (s *Server) listTemplates(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Vary", "Authorization")
+	rd, ok := s.readCaller(w, r)
+	if !ok {
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 
-	// Build response
 	response := ClaimTemplateListResponse{
 		APIVersion: "api.claim-machinery.io/v1alpha1",
 		Kind:       "ClaimTemplateList",
-		Items:      make([]claimtemplate.ClaimTemplate, 0),
+		Items:      make([]interface{}, 0),
 	}
-
-	// Add all templates to response
-	for _, tmpl := range s.getTemplateMap() {
-		response.Items = append(response.Items, *tmpl)
+	switch {
+	case s.tokenRequired(rd):
+		// AUTH_LIST_REQUIRES_TOKEN: nothing without a token
+	case rd.id == nil:
+		for _, tmpl := range s.sortedTemplates() {
+			response.Items = append(response.Items, tmpl)
+		}
+	default:
+		cfg := s.auth.Config()
+		for _, tmpl := range s.sortedTemplates() {
+			if rd.mayOrder(tmpl, cfg) {
+				response.Items = append(response.Items, s.view(tmpl, rd))
+			}
+		}
 	}
 
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(response)
 }
 
-// getTemplate returns a specific claim template by name
+// getTemplate returns a specific claim template by name: as it is without
+// a token (401 with AUTH_LIST_REQUIRES_TOKEN), with a token as the
+// caller's profile narrows it, with profile and mayOrder (#154), and the
+// owners it may order for (#147).
 func (s *Server) getTemplate(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Vary", "Authorization")
+	rd, ok := s.readCaller(w, r)
+	if !ok {
+		return
+	}
+	if s.tokenRequired(rd) {
+		s.writeAuthError(w, r, auth.ErrNoToken)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 
 	// Extract template name from URL
@@ -75,20 +104,12 @@ func (s *Server) getTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// With a valid bearer token, owner parameters list what the caller may
-	// order for (#147). Reading needs no token; a bad one is ignored here.
-	if s.auth != nil {
-		if _, ok := auth.BearerToken(r); ok {
-			if id, err := s.auth.Authorize(r); err == nil {
-				tmpl = withAllowedOwners(tmpl, s.auth.Config(), id)
-			} else {
-				debugf("[auth] template %s: owners not listed: %v", name, err)
-			}
-		}
-	}
-
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(tmpl)
+	if rd.id == nil {
+		_ = json.NewEncoder(w).Encode(tmpl)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(s.view(tmpl, rd))
 }
 
 // orderClaim renders a claim template with provided parameters

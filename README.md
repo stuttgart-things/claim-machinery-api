@@ -76,9 +76,9 @@ The server loads templates from `tests/profile.yaml` by default and listens on p
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
-| `/api/v1/claim-templates` | GET | List all available claim templates |
-| `/api/v1/claim-templates/{name}` | GET | Get template details with parameter schema; with a bearer token, `identity: owner` parameters list the caller's `allowedOwners` |
-| `/api/v1/whoami` | GET | The bearer token's identity: user ref, roles, the groups they map to, admin, mayOrder (404 while order auth is off) |
+| `/api/v1/claim-templates` | GET | List the claim templates, by name; with a bearer token only those the caller may order, each as its role profile narrows it (see [Order authentication](#order-authentication-optional)) |
+| `/api/v1/claim-templates/{name}` | GET | Get template details with parameter schema; with a bearer token the caller's effective schema with `profile` and `mayOrder`, and `identity: owner` parameters list the caller's `allowedOwners` |
+| `/api/v1/whoami` | GET | The bearer token's identity: user ref, roles, the groups they map to, admin, mayOrder, and the templates it may order with their profile (404 while order auth is off) |
 | `/api/v1/claim-templates/{name}/order` | POST | Render a claim with custom parameters |
 | `/api/v1/claim-templates/{name}/order-pr` | POST | Order through a GitOps pull request (off by default, see [Order as PR](#order-as-pr-optional-off-by-default)) |
 | `/health` | GET | Health check |
@@ -257,8 +257,10 @@ compact line (the portal names the service); a request through the portal
 effects (homerun notification, profile functions calling other services). It
 can require a JWT of an OIDC issuer — the lab ZITADEL. **Off by default**:
 without `AUTH_OIDC_ISSUER` ordering stays open, exactly as before. Read
-endpoints, the UI's preview, `/health`, `/version` and `/openapi*` never need
-a token.
+endpoints, the UI's preview, `/health`, `/version` and `/openapi*` need no
+token; the template list and detail need one only with
+`AUTH_LIST_REQUIRES_TOKEN`, and refuse a token that fails verification (see
+the effective schema below).
 
 | Variable | Purpose | Default |
 |---|---|---|
@@ -269,6 +271,7 @@ a token.
 | `AUTH_ROLES_CLAIM` | Claim holding the roles (list, comma string, or object whose keys are the roles) | `urn:zitadel:iam:org:project:roles` (project-specific `urn:zitadel:iam:org:project:<id>:roles` is read too) |
 | `AUTH_TRUST_FORWARDED_USER` | `true`: the web UI's **Order** accepts the identity sthings-portal forwards (`X-Forwarded-User`, roles from `X-Forwarded-Groups`) | `false` |
 | `AUTH_ADMIN_ROLES` | Roles that may name any owner and order every template, whatever its `orderRoles` (comma list) | - |
+| `AUTH_LIST_REQUIRES_TOKEN` | `true`: without a bearer token the template list is empty and the template detail answers 401 (#154). Off, callers without a token (e.g. Backstage fields behind a proxy without auth) read the full templates as before. A token that fails verification is refused (401) either way | `false` |
 | `AUTH_ROLE_GROUPS` | Role -> Backstage group for `identity: owner` (`role=group:default/x`, comma list); replaces the explicit defaults, the `backstage-team-`/`backstage-beta-` prefixes stay | sthings-backstage's: `backstage-platform=group:default/platform-team,backstage-developer=group:default/guests` |
 
 With the issuer set, the order endpoint checks the token with
@@ -369,20 +372,54 @@ spec:
         name:      {pattern: "^dev-", maxLength: 20}  # in addition to the template's own
     - roles: [backstage-team-hill-valley]
       parameters:
-        size: {enum: [small, medium, large]}
+        size: {enum: [medium, large], default: medium}  # the template's default small is not in this enum
 ```
 
 A profile may **only narrow**: `enum` values and `fixed` must be allowed by
 the template (enum, pattern, length, type), `hidden` needs a template default,
 `pattern` applies in addition to the template's, `minLength`/`maxLength` only
 stricter. Fields bound to the login (`identity`) cannot be `fixed` or
-`hidden`. A profile that widens the template, names an unknown parameter or
-can never apply (after a `"*"` profile) makes the template **invalid**: it is
-not loaded, the loader logs why, and `GET /health` lists it under
-`invalidTemplates` (still 200: the other templates serve).
+`hidden`. `default` sets the value the profile's form starts with; it must
+pass the template and the profile's limits. The form's default is never moved
+silently: when the template's default does not pass the profile's limits
+(e.g. it is not in the profile's `enum`), the profile must set its own
+`default`. A profile that widens the template, starts its form with a value it
+does not allow, names an unknown parameter or can never apply (after a `"*"`
+profile) makes the template **invalid**: it is not loaded, the loader logs
+why, and `GET /health` lists it under `invalidTemplates` (still 200: the other
+templates serve).
 
-_Status: the data model and its validation. The effective schema per caller,
-the filtered list and the check on order follow (#154)._
+**The effective schema per caller.** With order auth on, the read endpoints
+answer per caller (and say so with `Vary: Authorization`):
+
+| Caller | `GET /claim-templates` | `GET /claim-templates/{name}` |
+|---|---|---|
+| no token, `AUTH_LIST_REQUIRES_TOKEN` off (default) | all templates as they are, as before | the template as it is |
+| no token, `AUTH_LIST_REQUIRES_TOKEN` on | empty list | 401 |
+| a token that fails verification | 401 | 401 |
+| a valid token | the templates it may order, each its effective schema | its effective schema, also for a template it may not order (`mayOrder: false`) |
+
+A caller who sends a token never silently gets the full view: a bad token is
+refused, whatever the switch. The effective schema is the template with the
+caller's profile applied: `enum` narrowed (clients intersect it with
+`enumWhen` as before), `fixed` and `hidden` fields as `hidden: true` + the
+value as `default` + `fixed: true` (a fixed string also gets `enum: [value]`),
+a profile `pattern` as `pattern` when the template has none, else as
+`profilePattern` (both apply), the stricter lengths, the profile's `default`.
+`spec.profiles` is left out. Next to the template it carries
+
+```json
+"profile": {"match": "profile", "index": 0, "roles": ["backstage-developer"]},
+"mayOrder": true
+```
+
+`match` is `admin` (the full template), `profile` (`spec.profiles[index]`) or
+`none` (no profile names the caller's roles: the full template). `GET
+/api/v1/whoami` lists the templates the caller may order with the same
+`profile` under `templates`. Without `AUTH_OIDC_ISSUER` nothing changes.
+
+_Status: the effective schema, the filtered list and whoami. The check of an
+order against the profile follows (#154)._
 
 Clients can see what `owner` accepts (#147): with a bearer token,
 `GET /api/v1/claim-templates/{name}` sets `allowedOwners` (the login's ref,

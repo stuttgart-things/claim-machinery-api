@@ -44,6 +44,7 @@ const (
 	EnvTrustForwardedUser = "AUTH_TRUST_FORWARDED_USER"
 	EnvAdminRoles         = "AUTH_ADMIN_ROLES"
 	EnvRoleGroups         = "AUTH_ROLE_GROUPS"
+	EnvListRequiresToken  = "AUTH_LIST_REQUIRES_TOKEN"
 )
 
 // ZitadelRolesClaim is where ZITADEL puts a user's project roles (an object
@@ -99,6 +100,11 @@ type Config struct {
 	// member of (AUTH_ROLE_GROUPS, "role=group:default/x" comma list);
 	// nil: DefaultRoleGroups. See Groups.
 	RoleGroups map[string]string
+	// ListRequiresToken (AUTH_LIST_REQUIRES_TOKEN, default off) makes the
+	// template list empty and the template detail 401 without a bearer
+	// token (#154). Off, a caller without a token reads the full templates
+	// as before (e.g. Backstage fields behind a proxy without auth).
+	ListRequiresToken bool
 }
 
 // Enabled reports whether orders need authentication.
@@ -109,6 +115,10 @@ func LoadConfig() (Config, error) {
 	trust, err := parseBool(os.Getenv(EnvTrustForwardedUser))
 	if err != nil {
 		return Config{}, fmt.Errorf("%s: %w", EnvTrustForwardedUser, err)
+	}
+	listRequiresToken, err := parseBool(os.Getenv(EnvListRequiresToken))
+	if err != nil {
+		return Config{}, fmt.Errorf("%s: %w", EnvListRequiresToken, err)
 	}
 	roleGroups, err := ParseRoleGroups(os.Getenv(EnvRoleGroups))
 	if err != nil {
@@ -123,6 +133,7 @@ func LoadConfig() (Config, error) {
 		OrderRoles:         SplitList(os.Getenv(EnvOrderRoles)),
 		RolesClaim:         strings.TrimSpace(os.Getenv(EnvRolesClaim)),
 		TrustForwardedUser: trust,
+		ListRequiresToken:  listRequiresToken,
 	}, nil
 }
 
