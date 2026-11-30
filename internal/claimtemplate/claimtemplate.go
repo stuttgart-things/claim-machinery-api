@@ -109,6 +109,14 @@ type Parameter struct {
 	// leaves the enum as it is. See conditions.go.
 	EnumWhen map[string]map[string][]string `yaml:"enumWhen,omitempty" json:"enumWhen,omitempty"`
 
+	// Fixed and ProfilePattern are set only in the effective schema of a
+	// caller (#154, see Effective), never read from a template file. Fixed:
+	// the field is hidden and its default is the only value accepted.
+	// ProfilePattern: a profile's pattern that applies in addition to
+	// Pattern (two RE2 patterns cannot be merged into one).
+	Fixed          bool   `yaml:"-" json:"fixed,omitempty"`
+	ProfilePattern string `yaml:"-" json:"profilePattern,omitempty"`
+
 	// Validation
 	Pattern   string `yaml:"pattern,omitempty" json:"pattern,omitempty"`
 	MinLength *int   `yaml:"minLength,omitempty" json:"minLength,omitempty"`

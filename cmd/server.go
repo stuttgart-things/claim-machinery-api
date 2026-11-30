@@ -213,8 +213,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	printSection("🔐 Order auth")
 	if authenticator == nil {
 		printKV("order", "⏸️  open (AUTH_OIDC_ISSUER not set)")
-		if authCfg.TrustForwardedUser || len(authCfg.OrderRoles) > 0 {
-			log.Printf("[auth] %s / %s have no effect without %s", auth.EnvTrustForwardedUser, auth.EnvOrderRoles, auth.EnvIssuer)
+		if authCfg.TrustForwardedUser || len(authCfg.OrderRoles) > 0 || authCfg.ListRequiresToken {
+			log.Printf("[auth] %s / %s / %s have no effect without %s", auth.EnvTrustForwardedUser, auth.EnvOrderRoles, auth.EnvListRequiresToken, auth.EnvIssuer)
 		}
 	} else {
 		server.SetAuth(authenticator)
@@ -227,6 +227,11 @@ func runServer(cmd *cobra.Command, args []string) error {
 		}
 		if len(authCfg.AdminRoles) > 0 {
 			printKV("admin roles", strings.Join(authCfg.AdminRoles, ", "))
+		}
+		if authCfg.ListRequiresToken {
+			printKV("templates", "🔒 read with a token only ("+auth.EnvListRequiresToken+")")
+		} else {
+			printKV("templates", "full view without a token, effective view with one")
 		}
 		if authCfg.TrustForwardedUser {
 			printKV("ui order", "✅ trusts X-Forwarded-User (sthings-portal)")

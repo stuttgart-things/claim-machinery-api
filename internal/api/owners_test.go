@@ -49,9 +49,10 @@ func TestTemplateDetailAllowedOwners(t *testing.T) {
 	assert.Equal(t, []string{"user:default/patrick", "group:default/platform-team"}, p.AllowedOwners)
 	assert.True(t, p.AnyOwner)
 
-	// No token or a bad one: the plain template, still 200.
+	// No token: the plain template, still 200. A bad one: 401 (#154), never
+	// the full view.
 	assert.Empty(t, ownerParam(t, apiGet(s, path)).AllowedOwners)
-	assert.Empty(t, ownerParam(t, apiGet(s, path, "Authorization", "Bearer nope")).AllowedOwners)
+	assert.Equal(t, http.StatusUnauthorized, apiGet(s, path, "Authorization", "Bearer nope").Code)
 
 	// The stored template is not changed.
 	assert.Empty(t, s.getTemplateMap()["vm-id"].Spec.Parameters[1].AllowedOwners)

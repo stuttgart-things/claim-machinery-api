@@ -250,6 +250,9 @@ func CheckParams(t *ClaimTemplate, input map[string]interface{}) (map[string]int
 // the effective values of the others), type boolean, pattern and length.
 // It returns what is wrong, or "".
 func CheckValue(p Parameter, v interface{}, values map[string]interface{}) string {
+	if p.Fixed && fmt.Sprint(v) != fmt.Sprint(p.Default) {
+		return fmt.Sprintf("is fixed to %v", p.Default)
+	}
 	if msg := checkAllowed(p, v, values); msg != "" {
 		return msg
 	}
@@ -270,9 +273,12 @@ func CheckValue(p Parameter, v interface{}, values map[string]interface{}) strin
 	if p.MaxLength != nil && n > *p.MaxLength {
 		return fmt.Sprintf("allows at most %d characters", *p.MaxLength)
 	}
-	if p.Pattern != "" {
-		if re, err := regexp.Compile(p.Pattern); err == nil && !re.MatchString(s) {
-			return fmt.Sprintf("does not match %s", p.Pattern)
+	for _, pat := range []string{p.Pattern, p.ProfilePattern} {
+		if pat == "" {
+			continue
+		}
+		if re, err := regexp.Compile(pat); err == nil && !re.MatchString(s) {
+			return fmt.Sprintf("does not match %s", pat)
 		}
 	}
 	return ""

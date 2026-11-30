@@ -21,19 +21,62 @@ paths:
                   timestamp: {type: string, format: date-time}
                   invalidTemplates:
                     type: object
-                    description: Templates not loaded because a role profile widens them (#154), name => reason. Absent when there are none.
+                    description: Templates not loaded because of a role profile (#154) that widens them, or whose form would start with a default the profile does not allow, name => reason. Absent when there are none.
                     additionalProperties: {type: string}
   /api/v1/claim-templates:
     get:
       summary: List claim templates
+      description: |
+        Sorted by name. With order auth on (#154):
+        - no bearer token: all templates as they are, unless
+          AUTH_LIST_REQUIRES_TOKEN is on, then an empty list;
+        - a valid token: only the templates the caller may order, each as
+          its role profile narrows it (TemplateView);
+        - a token that fails verification: 401, whatever the switch.
+        The answer depends on the token (Vary: Authorization).
+      security:
+        - {}
+        - bearerAuth: []
       responses:
         '200':
-          description: OK
+          description: OK; items are ClaimTemplate without a token, TemplateView with one
           content:
-            application/json: {}
+            application/json:
+              schema:
+                type: object
+                properties:
+                  apiVersion: {type: string}
+                  kind: {type: string, example: ClaimTemplateList}
+                  items:
+                    type: array
+                    items:
+                      anyOf:
+                        - $ref: '#/components/schemas/ClaimTemplate'
+                        - $ref: '#/components/schemas/TemplateView'
+        '401':
+          description: Invalid token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Identity provider unavailable
   /api/v1/claim-templates/{name}:
     get:
       summary: Get template by name
+      description: |
+        Without a token the template as it is (401 with
+        AUTH_LIST_REQUIRES_TOKEN on). With a valid token the caller's
+        effective schema (#154): its role profile applied (enum narrowed,
+        fixed and hidden fields as hidden + default + fixed, a profile
+        pattern as profilePattern, stricter lengths), spec.profiles left
+        out, plus profile and mayOrder; identity owner parameters list
+        allowedOwners (#147). A template the caller may not order is still
+        readable, with mayOrder false. A token that fails verification:
+        401, whatever the switch.
+      security:
+        - {}
+        - bearerAuth: []
       parameters:
         - in: path
           name: name
@@ -46,11 +89,47 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ClaimTemplate'
+                anyOf:
+                  - $ref: '#/components/schemas/ClaimTemplate'
+                  - $ref: '#/components/schemas/TemplateView'
+        '401':
+          description: Invalid token, or no token while AUTH_LIST_REQUIRES_TOKEN is on
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Identity provider unavailable
         '404':
           description: Not Found
           content:
             application/json: {}
+  /api/v1/whoami:
+    get:
+      summary: The bearer token's identity
+      description: |
+        Who the API takes the caller for (#147), and the templates it may
+        order with the profile that applies to each (#154). 404 while order
+        auth is off.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Identity'
+        '401':
+          description: No or invalid token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Order auth is off
+        '503':
+          description: Identity provider unavailable
   /api/v1/claim-templates/{name}/order:
     post:
       summary: Render template with parameters
@@ -276,6 +355,62 @@ components:
               type: array
               items:
                 type: object
+    ProfileView:
+      type: object
+      description: Which role profile of a template applies to the caller (#154)
+      required: [match]
+      properties:
+        match:
+          type: string
+          enum: [admin, profile, none]
+          description: admin = the full template (AUTH_ADMIN_ROLES); profile = spec.profiles[index]; none = no profile names one of the caller's roles (the full template)
+        index:
+          type: integer
+          description: Index in the template's spec.profiles (match profile only)
+        roles:
+          type: array
+          items: {type: string}
+          description: The roles of that profile (match profile only)
+    TemplateView:
+      description: A template as an authenticated caller sees it (#154)
+      allOf:
+        - $ref: '#/components/schemas/ClaimTemplate'
+        - type: object
+          properties:
+            profile:
+              $ref: '#/components/schemas/ProfileView'
+              description: The role profile that applies to the caller; not to be confused with metadata.profile (the template source the template was loaded from)
+            mayOrder:
+              type: boolean
+              description: Whether the caller may order the template (AUTH_ORDER_ROLES and orderRoles, or admin)
+    Identity:
+      type: object
+      properties:
+        apiVersion: {type: string}
+        kind: {type: string, example: Identity}
+        name: {type: string}
+        subject: {type: string}
+        userRef: {type: string, example: user:default/jane}
+        roles:
+          type: array
+          items: {type: string}
+        groups:
+          type: array
+          items: {type: string}
+        admin: {type: boolean}
+        mayOrder:
+          type: boolean
+          description: false when AUTH_ORDER_ROLES excludes the caller
+        templates:
+          type: array
+          description: The templates the caller may order, by name (#154)
+          items:
+            type: object
+            properties:
+              name: {type: string}
+              title: {type: string}
+              profile:
+                $ref: '#/components/schemas/ProfileView'
     Parameter:
       type: object
       required: [name, type]
@@ -316,6 +451,12 @@ components:
         identity:
           type: string
           enum: [user, owner]
+        fixed:
+          type: boolean
+          description: Effective schema only (#154) - the field is hidden and its default is the only value accepted
+        profilePattern:
+          type: string
+          description: Effective schema only (#154) - a role profile's pattern that applies in addition to pattern
         pattern:
           type: string
         minLength:

@@ -35,6 +35,12 @@ type ParameterLimit struct {
 	// Hidden hides the field and takes the template's default; another
 	// value is refused. Needs a default.
 	Hidden bool `yaml:"hidden,omitempty" json:"hidden,omitempty"`
+	// Default replaces the template's default for the profile. It must be
+	// allowed by the template and by the profile's own limits. When the
+	// template's default is outside the profile's limits (e.g. not in its
+	// enum), the profile must set one: the template is invalid otherwise,
+	// a default is never moved silently.
+	Default interface{} `yaml:"default,omitempty" json:"default,omitempty"`
 	// Pattern is a pattern the value must match in addition to the
 	// template's own (both apply).
 	Pattern string `yaml:"pattern,omitempty" json:"pattern,omitempty"`
@@ -44,7 +50,7 @@ type ParameterLimit struct {
 }
 
 func (l ParameterLimit) empty() bool {
-	return len(l.Enum) == 0 && l.Fixed == nil && !l.Hidden && l.Pattern == "" && l.MinLength == nil && l.MaxLength == nil
+	return len(l.Enum) == 0 && l.Fixed == nil && !l.Hidden && l.Default == nil && l.Pattern == "" && l.MinLength == nil && l.MaxLength == nil
 }
 
 // CheckProfiles returns what is wrong with the template's profiles: a
@@ -104,8 +110,11 @@ func checkLimit(p Parameter, l ParameterLimit) []string {
 	if p.Identity != "" && (l.Fixed != nil || l.Hidden) {
 		out = append(out, fmt.Sprintf("is bound to the login (identity: %s): fixed and hidden do not apply", p.Identity))
 	}
-	if l.Fixed != nil && (l.Hidden || len(l.Enum) > 0) {
+	if l.Fixed != nil && (l.Hidden || len(l.Enum) > 0 || l.Default != nil) {
 		out = append(out, "fixed goes alone (it hides the field and allows one value)")
+	}
+	if l.Hidden && l.Default != nil {
+		out = append(out, "hidden keeps the template's default; for another value use fixed")
 	}
 	if l.Hidden && len(l.Enum) > 0 {
 		out = append(out, "hidden and enum together make no sense (a hidden field keeps its default)")
@@ -169,6 +178,25 @@ func checkLimit(p Parameter, l ParameterLimit) []string {
 	if lo != nil && hi != nil && *lo > *hi {
 		out = append(out, fmt.Sprintf("minLength %d is above maxLength %d: no value fits", *lo, *hi))
 	}
+	if len(out) > 0 {
+		return out
+	}
+	// The default the profile's form starts with must pass the profile's
+	// limits: its own default, else the template's (strict, no silent
+	// fallback to another value).
+	eff := applyLimit(p, l)
+	if l.Default != nil {
+		if why := CheckValue(p, l.Default, nil); why != "" {
+			out = append(out, fmt.Sprintf("default %v is not allowed by the template (%s)", l.Default, why))
+		} else if why := CheckValue(eff, l.Default, nil); why != "" {
+			out = append(out, fmt.Sprintf("default %v is not allowed by the profile (%s)", l.Default, why))
+		}
+	} else if l.Fixed == nil && !isEmpty(p.Default) && CheckValue(p, p.Default, nil) == "" {
+		// (fixed sets the value itself; the template's default does not apply)
+		if why := CheckValue(eff, p.Default, nil); why != "" {
+			out = append(out, fmt.Sprintf("the template's default %v is not allowed by the profile (%s): set a default in the profile", p.Default, why))
+		}
+	}
 	return out
 }
 
@@ -176,15 +204,23 @@ func checkLimit(p Parameter, l ParameterLimit) []string {
 // (the full template: no profile names one of the roles). Admins are not
 // asked: they get the full template.
 func (t *ClaimTemplate) ProfileFor(roles []string) *RoleProfile {
-	for i := range t.Spec.Profiles {
-		pr := &t.Spec.Profiles[i]
+	if i := t.ProfileIndex(roles); i >= 0 {
+		return &t.Spec.Profiles[i]
+	}
+	return nil
+}
+
+// ProfileIndex is the index in spec.profiles of the profile that applies
+// to a caller with roles, or -1 (none: the full template).
+func (t *ClaimTemplate) ProfileIndex(roles []string) int {
+	for i, pr := range t.Spec.Profiles {
 		for _, r := range pr.Roles {
 			if r == AnyRole || slices.Contains(roles, r) {
-				return pr
+				return i
 			}
 		}
 	}
-	return nil
+	return -1
 }
 
 // invalid are the templates refused for their profiles, by name, for
