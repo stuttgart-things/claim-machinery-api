@@ -216,6 +216,21 @@ func TestViewDeveloper(t *testing.T) {
 	assert.False(t, s.getTemplateMap()["vm"].Spec.Parameters[2].Hidden)
 }
 
+// A profile enum on the owner narrows the offered owners (#147 + #154).
+func TestViewOwnerEnum(t *testing.T) {
+	s, iss := newViewServer(t, nil)
+	next := profiledTemplates()
+	next[0].Spec.Profiles[0].Parameters["owner"] = claimtemplate.ParameterLimit{Enum: []string{"group:default/guests", "group:default/other"}}
+	require.Empty(t, next[0].CheckProfiles())
+	s.UpdateTemplates(next)
+	v := detailOf(t, apiGet(s, vmPath, "Authorization", token(t, iss, "backstage-developer")))
+	assert.Equal(t, []string{"group:default/guests"}, paramOf(v, "owner").AllowedOwners)
+	assert.False(t, paramOf(v, "owner").AnyOwner)
+	// an admin: no profile, all owners
+	v = detailOf(t, apiGet(s, vmPath, "Authorization", token(t, iss, "backstage-platform")))
+	assert.True(t, paramOf(v, "owner").AnyOwner)
+}
+
 // The first matching profile wins; the team profile sets its own default.
 func TestViewTeam(t *testing.T) {
 	s, iss := newViewServer(t, nil)

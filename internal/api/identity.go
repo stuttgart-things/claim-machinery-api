@@ -139,8 +139,14 @@ func withAllowedOwners(tmpl *claimtemplate.ClaimTemplate, cfg auth.Config, id au
 		if params == nil {
 			params = slices.Clone(tmpl.Spec.Parameters)
 		}
-		params[i].AllowedOwners = append([]string{ref}, cfg.Groups(id)...)
-		params[i].AnyOwner = cfg.IsAdmin(id)
+		allowed := append([]string{ref}, cfg.Groups(id)...)
+		if len(p.Enum) > 0 {
+			// a role profile's enum on the owner (#154) narrows what the
+			// caller is offered
+			allowed = slices.DeleteFunc(allowed, func(o string) bool { return !slices.Contains(p.Enum, o) })
+		}
+		params[i].AllowedOwners = allowed
+		params[i].AnyOwner = cfg.IsAdmin(id) && len(p.Enum) == 0
 	}
 	if params == nil {
 		return tmpl

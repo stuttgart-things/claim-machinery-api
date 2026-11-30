@@ -50,7 +50,7 @@ paths:
                   items:
                     type: array
                     items:
-                      oneOf:
+                      anyOf:
                         - $ref: '#/components/schemas/ClaimTemplate'
                         - $ref: '#/components/schemas/TemplateView'
         '401':
@@ -89,7 +89,7 @@ paths:
           content:
             application/json:
               schema:
-                oneOf:
+                anyOf:
                   - $ref: '#/components/schemas/ClaimTemplate'
                   - $ref: '#/components/schemas/TemplateView'
         '401':
@@ -379,6 +379,7 @@ components:
           properties:
             profile:
               $ref: '#/components/schemas/ProfileView'
+              description: The role profile that applies to the caller; not to be confused with metadata.profile (the template source the template was loaded from)
             mayOrder:
               type: boolean
               description: Whether the caller may order the template (AUTH_ORDER_ROLES and orderRoles, or admin)
@@ -389,7 +390,7 @@ components:
         kind: {type: string, example: Identity}
         name: {type: string}
         subject: {type: string}
-        userRef: {type: string, example: user:default/patrick}
+        userRef: {type: string, example: user:default/jane}
         roles:
           type: array
           items: {type: string}

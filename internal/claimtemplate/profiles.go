@@ -191,7 +191,8 @@ func checkLimit(p Parameter, l ParameterLimit) []string {
 		} else if why := CheckValue(eff, l.Default, nil); why != "" {
 			out = append(out, fmt.Sprintf("default %v is not allowed by the profile (%s)", l.Default, why))
 		}
-	} else if !isEmpty(p.Default) && CheckValue(p, p.Default, nil) == "" {
+	} else if l.Fixed == nil && !isEmpty(p.Default) && CheckValue(p, p.Default, nil) == "" {
+		// (fixed sets the value itself; the template's default does not apply)
 		if why := CheckValue(eff, p.Default, nil); why != "" {
 			out = append(out, fmt.Sprintf("the template's default %v is not allowed by the profile (%s): set a default in the profile", p.Default, why))
 		}

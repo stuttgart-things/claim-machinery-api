@@ -414,7 +414,10 @@ a profile `pattern` as `pattern` when the template has none, else as
 ```
 
 `match` is `admin` (the full template), `profile` (`spec.profiles[index]`) or
-`none` (no profile names the caller's roles: the full template). `GET
+`none` (no profile names the caller's roles: the full template). (The top-level
+`profile` is the role profile; `metadata.profile` stays the template source the
+template was loaded from.) An `enum` on an `identity: owner` parameter also
+narrows its `allowedOwners`. `GET
 /api/v1/whoami` lists the templates the caller may order with the same
 `profile` under `templates`. Without `AUTH_OIDC_ISSUER` nothing changes.
 

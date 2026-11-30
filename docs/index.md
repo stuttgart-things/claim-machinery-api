@@ -27,7 +27,7 @@ http://localhost:8080
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
-| `/api/v1/claim-templates` | GET | List all templates |
+| `/api/v1/claim-templates` | GET | List the templates; with a bearer token only those the caller may order, as its role profile narrows them |
 | `/api/v1/claim-templates/{name}` | GET | Get template details |
 | `/api/v1/claim-templates/{name}/order` | POST | Render a claim |
 | `/api/v1/whoami` | GET | Identity, roles and groups of the bearer token, and the templates it may order with their role profile (order auth on) |

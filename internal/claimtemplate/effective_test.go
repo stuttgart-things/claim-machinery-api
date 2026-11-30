@@ -156,6 +156,17 @@ func TestProfileDefault(t *testing.T) {
 	if problems := alone.CheckProfiles(); len(problems) != 0 {
 		t.Errorf("default alone refused: %v", problems)
 	}
+	// fixed to another value than the template's default: valid, the
+	// fixed value is the default
+	other := profiledVM(one("lab", ParameterLimit{Fixed: "labda-vsphere"})...)
+	other.Spec.Profiles = append(other.Spec.Profiles, one("ssh", ParameterLimit{Fixed: false})...)
+	other.Spec.Profiles[1].Roles = []string{"other"}
+	if problems := other.CheckProfiles(); len(problems) != 0 {
+		t.Errorf("fixed to another value refused: %v", problems)
+	}
+	if d := param(other.Effective(&other.Spec.Profiles[0]), "lab").Default; d != "labda-vsphere" {
+		t.Errorf("fixed default %v", d)
+	}
 	// a parameter without a template default needs none in the profile
 	free := profiledVM(one("comment", ParameterLimit{Enum: []string{"a", "b"}})...)
 	if problems := free.CheckProfiles(); len(problems) != 0 {
