@@ -272,7 +272,7 @@ the effective schema below).
 | `AUTH_TRUST_FORWARDED_USER` | `true`: the web UI's **Order** accepts the identity sthings-portal forwards (`X-Forwarded-User`, roles from `X-Forwarded-Groups`) | `false` |
 | `AUTH_ADMIN_ROLES` | Roles that may name any owner and order every template, whatever its `orderRoles` (comma list) | - |
 | `AUTH_LIST_REQUIRES_TOKEN` | `true`: without a bearer token the template list is empty and the template detail answers 401 (#154). Off, callers without a token (e.g. Backstage fields behind a proxy without auth) read the full templates as before. A token that fails verification is refused (401) either way | `false` |
-| `AUTH_ROLE_GROUPS` | Role -> Backstage group for `identity: owner` (`role=group:default/x`, comma list); replaces the explicit defaults, the `backstage-team-`/`backstage-beta-` prefixes stay | sthings-backstage's: `backstage-platform=group:default/platform-team,backstage-developer=group:default/guests` |
+| `AUTH_ROLE_GROUPS` | Role -> Backstage group for `identity: owner` (`role=group:default/x`, comma list); replaces the explicit defaults, the `backstage-team-` prefix stays | sthings-backstage's: `backstage-platform=group:default/platform-team,backstage-developer=group:default/guests` |
 
 With the issuer set, the order endpoint checks the token with
 [`github.com/coreos/go-oidc/v3`](https://github.com/coreos/go-oidc): signature
@@ -348,7 +348,10 @@ token, so Backstage shows the order under the right user and group:
   `group:default/platform-team`, `backstage-developer` ->
   `group:default/guests` (replace these with `AUTH_ROLE_GROUPS`,
   `role=group:default/x,...`), and by name `backstage-team-<t>` ->
-  `group:default/<t>`, `backstage-beta-<t>` -> `group:default/beta-<t>`
+  `group:default/<t>` -- not when `<t>` starts with `order-` or names an
+  explicit role group (`backstage-team-platform-team` gives nothing). Unlock
+  roles (`order-<what>`) give no group here: they unlock templates in
+  Backstage and never own an order
 - `AUTH_ADMIN_ROLES` (comma list, e.g. `backstage-platform`) may name any
   owner and order every template whatever its `orderRoles`
 

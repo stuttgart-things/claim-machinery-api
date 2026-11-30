@@ -125,7 +125,7 @@ func TestIdentityOwner(t *testing.T) {
 
 func TestIdentityTemplateRoles(t *testing.T) {
 	s, iss, rendered := newIdentityServer(t, nil)
-	w := apiOrder(s, idPath, `{}`, "Authorization", token(t, iss, "backstage-beta-vm"))
+	w := apiOrder(s, idPath, `{}`, "Authorization", token(t, iss, "order-other"))
 	assert.Equal(t, http.StatusForbidden, w.Code)
 	assert.Equal(t, "forbidden: missing role for this template", decodeError(t, w))
 	assert.Nil(t, *rendered)
@@ -177,7 +177,7 @@ func TestIdentityUIForwarded(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, order("group:default/platform-team", "backstage-developer"))
 	assert.Nil(t, *rendered)
 
-	assert.Equal(t, http.StatusForbidden, order("", "backstage-beta-vm"), "template roles hold for the UI too")
+	assert.Equal(t, http.StatusForbidden, order("", "order-other"), "template roles hold for the UI too")
 }
 
 // The order form names the login, offers the owners it may pick and does
