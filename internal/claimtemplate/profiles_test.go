@@ -61,7 +61,7 @@ func TestCheckProfilesRefused(t *testing.T) {
 		"fixed outside":     {one("lab", ParameterLimit{Fixed: "labxx"}), "fixed value labxx is not allowed"},
 		"fixed vs pattern":  {one("name", ParameterLimit{Fixed: "Bad Name"}), "does not match"},
 		"fixed boolean":     {one("ssh", ParameterLimit{Fixed: "maybe"}), "must be true or false"},
-		"fixed too long":    {one("name", ParameterLimit{Fixed: "a" + strings.Repeat("b", 30)}), "allows at most 30 characters"},
+		"fixed too long":    {one("name", ParameterLimit{Fixed: strings.Repeat("a", 31)}), "fixed value " + strings.Repeat("a", 31) + " is not allowed by the template (allows at most 30 characters)"},
 		"fixed list":        {one("size", ParameterLimit{Fixed: []interface{}{"small"}}), "single value"},
 		"fixed with enum":   {one("size", ParameterLimit{Fixed: "small", Enum: []string{"small"}}), "fixed goes alone"},
 		"hidden no default": {one("comment", ParameterLimit{Hidden: true}), "hidden needs a default"},
@@ -94,7 +94,11 @@ func TestCheckProfilesRefused(t *testing.T) {
 // pattern or maxLength (TestCheckProfilesRefused).
 func TestCheckProfilesFixedTooShort(t *testing.T) {
 	tmpl := profiledVM(one("comment", ParameterLimit{Fixed: "x"})...)
-	tmpl.Spec.Parameters[5].MinLength = ptr(2) // comment
+	for i := range tmpl.Spec.Parameters {
+		if tmpl.Spec.Parameters[i].Name == "comment" {
+			tmpl.Spec.Parameters[i].MinLength = ptr(2)
+		}
+	}
 	if got := strings.Join(tmpl.CheckProfiles(), "\n"); !strings.Contains(got, "fixed value x is not allowed by the template (needs at least 2 characters)") {
 		t.Errorf("got %q", got)
 	}
