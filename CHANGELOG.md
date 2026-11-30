@@ -1,3 +1,10 @@
+# [0.35.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.34.0...v0.35.0) (2026-11-30)
+
+
+### Features
+
+* **api:** effective schema per caller, whoami with profiles, AUTH_LIST_REQUIRES_TOKEN ([#154](https://github.com/stuttgart-things/claim-machinery-api/issues/154)) ([#157](https://github.com/stuttgart-things/claim-machinery-api/issues/157)) ([0714c1a](https://github.com/stuttgart-things/claim-machinery-api/commit/0714c1a2da14b1c87b8e47b193d2254629be3b02))
+
 # [0.34.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.33.0...v0.34.0) (2026-11-29)
 
 
