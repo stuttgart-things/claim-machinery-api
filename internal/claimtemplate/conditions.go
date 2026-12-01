@@ -208,7 +208,8 @@ func ActiveParams(t *ClaimTemplate, input map[string]interface{}) (map[string]bo
 //   - the default of a parameter with enumWhen must be allowed too when no
 //     value is sent (e.g. size medium with use_case dev).
 //
-// Empty strings are left alone (as before: the default or KCL decides).
+// Empty strings are left alone (as before: the default or KCL decides),
+// except for a fixed parameter (Effective), which gets its value.
 // input is not modified; the result is a copy without the dropped values.
 // The error is a *ValidationError.
 func CheckParams(t *ClaimTemplate, input map[string]interface{}) (map[string]interface{}, error) {
@@ -225,6 +226,12 @@ func CheckParams(t *ClaimTemplate, input map[string]interface{}) (map[string]int
 		}
 		v, sent := input[p.Name]
 		if !sent || isEmpty(v) {
+			if p.Fixed && p.Default != nil {
+				// A fixed field (a role profile, #154) always gets its
+				// value: the merge keeps a caller's "" over the default.
+				out[p.Name] = p.Default
+				continue
+			}
 			if p.Required && p.Default == nil && p.ValueFrom == nil {
 				fields[p.Name] = "is required"
 				continue

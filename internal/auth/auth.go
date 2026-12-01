@@ -45,6 +45,7 @@ const (
 	EnvAdminRoles         = "AUTH_ADMIN_ROLES"
 	EnvRoleGroups         = "AUTH_ROLE_GROUPS"
 	EnvListRequiresToken  = "AUTH_LIST_REQUIRES_TOKEN"
+	EnvServiceCallers     = "AUTH_SERVICE_CALLERS"
 )
 
 // ZitadelRolesClaim is where ZITADEL puts a user's project roles (an object
@@ -105,6 +106,12 @@ type Config struct {
 	// token (#154). Off, a caller without a token reads the full templates
 	// as before (e.g. Backstage fields behind a proxy without auth).
 	ListRequiresToken bool
+	// ServiceCallers (AUTH_SERVICE_CALLERS, comma list) are the token
+	// subjects (sub, the machine user's ID) of order services such as
+	// machinery-order-service. Only they may send the parameters an order
+	// service sets on every order (order_id, management_cluster, ...) to a
+	// template that does not declare them (#154).
+	ServiceCallers []string
 }
 
 // Enabled reports whether orders need authentication.
@@ -134,6 +141,7 @@ func LoadConfig() (Config, error) {
 		RolesClaim:         strings.TrimSpace(os.Getenv(EnvRolesClaim)),
 		TrustForwardedUser: trust,
 		ListRequiresToken:  listRequiresToken,
+		ServiceCallers:     SplitList(os.Getenv(EnvServiceCallers)),
 	}, nil
 }
 

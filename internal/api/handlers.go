@@ -162,7 +162,8 @@ func (s *Server) orderClaim(w http.ResponseWriter, r *http.Request) {
 	}
 
 	author := orderAuthor(req.Author, id)
-	params, refused := s.bindIdentity(tmpl, req.Parameters, id)
+	oc := s.orderCallerFor(tmpl, id)
+	params, refused := s.bindIdentity(oc.eff, req.Parameters, id)
 	if refused != nil {
 		w.WriteHeader(refused.status)
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": refused.msg})
@@ -173,11 +174,11 @@ func (s *Server) orderClaim(w http.ResponseWriter, r *http.Request) {
 	} else {
 		log.Printf("[order] %s: render only (notify=false), no notification", name)
 	}
-	rendered, err := s.order(tmpl, params, author, notify)
+	rendered, err := s.order(oc, params, author, notify)
 	if err != nil {
 		// 400 for invalid parameters (with the fields) and failed module
 		// asserts (only their message), 500 for anything else (#135).
-		status, body := orderErrorResponse(err, http.StatusInternalServerError)
+		status, body := oc.errorResponse(err, http.StatusInternalServerError)
 		writeParamError(w, status, body)
 		return
 	}
@@ -199,8 +200,11 @@ func (s *Server) orderClaim(w http.ResponseWriter, r *http.Request) {
 
 // order renders a template with the user's parameters and, when notify is
 // set, sends the homerun notification. The API's order endpoint and the web
-// UI both go through it; the UI's preview renders without notifying.
-func (s *Server) order(tmpl *claimtemplate.ClaimTemplate, userInput map[string]interface{}, author string, notify bool) (string, error) {
+// UI both go through it; the UI's preview renders without notifying. oc is
+// the caller (orderCallerFor): the parameters are checked and merged against
+// its effective template (#154).
+func (s *Server) order(oc orderCaller, userInput map[string]interface{}, author string, notify bool) (string, error) {
+	tmpl := oc.base
 	// Debug: log received parameters
 	debugParams("Received from request", userInput)
 
@@ -208,13 +212,14 @@ func (s *Server) order(tmpl *claimtemplate.ClaimTemplate, userInput map[string]i
 	// parameters whose showWhen does not match, check required, enum
 	// (narrowed by enumWhen), pattern and length. The result is a copy, so
 	// valueFrom arg references (e.g. {{.networkKey}}) resolve against it.
-	userParams, err := claimtemplate.CheckParams(tmpl, userInput)
+	userParams, err := oc.checkParams(userInput)
 	if err != nil {
 		return "", err
 	}
 
 	// Build parameter values (merge request params with defaults + function calls)
-	params := app.BuildParameterValuesWithFunctionsAndUserParams(tmpl, s.GetFunctions(), userParams)
+	// The effective template's defaults: a profile's default or fixed value.
+	params := app.BuildParameterValuesWithFunctionsAndUserParams(oc.eff, s.GetFunctions(), userParams)
 
 	// Debug: log merged parameters
 	debugParams("After merge", params)

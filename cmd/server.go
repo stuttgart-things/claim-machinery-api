@@ -66,6 +66,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 		{auth.EnvTrustForwardedUser, "UI order trusts sthings-portal's X-Forwarded-User", "false"},
 		{auth.EnvAdminRoles, "Roles that may order any template for any owner", "-"},
 		{auth.EnvRoleGroups, "Role -> Backstage group (role=group:default/x,...)", "Backstage defaults"},
+		{auth.EnvServiceCallers, "Token subjects of order services (may set service params)", "-"},
 		{dispatch.EnvAppID, "GitHub App ID for order as PR (with order auth)", "- (off)"},
 		{dispatch.EnvInstallationID, "GitHub App installation ID", "-"},
 		{dispatch.EnvPrivateKeyFile, "GitHub App private key (PEM file)", "-"},
@@ -227,6 +228,9 @@ func runServer(cmd *cobra.Command, args []string) error {
 		}
 		if len(authCfg.AdminRoles) > 0 {
 			printKV("admin roles", strings.Join(authCfg.AdminRoles, ", "))
+		}
+		if len(authCfg.ServiceCallers) > 0 {
+			printKV("service callers", strings.Join(authCfg.ServiceCallers, ", "))
 		}
 		if authCfg.ListRequiresToken {
 			printKV("templates", "🔒 read with a token only ("+auth.EnvListRequiresToken+")")

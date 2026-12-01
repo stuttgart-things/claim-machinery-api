@@ -343,3 +343,14 @@ func TestUIPortalEmbedding(t *testing.T) {
 	assert.Contains(t, css, ":where(:root)")
 	assert.Contains(t, css, ".hr-embedded .bar")
 }
+
+// A list field that is not a multiselect goes out as a list, not as the
+// comma-separated text the form shows (#154).
+func TestFormParamsArrayAsList(t *testing.T) {
+	tmpl := &claimtemplate.ClaimTemplate{Spec: claimtemplate.ClaimTemplateSpec{Parameters: []claimtemplate.Parameter{
+		{Name: "packages", Type: "array"},
+	}}}
+	got, err := formParams(tmpl, tmpl, map[string][]string{"packages": {"vim, git,,curl"}})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"vim", "git", "curl"}, got["packages"])
+}

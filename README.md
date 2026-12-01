@@ -163,6 +163,9 @@ of the KCL module is a 400 with only its message
 (`{"error":"use_case dev needs size large or xlarge, got small"}`); other
 render failures stay 500. See
 [Parameter Conditions](docs/claim-template-schema.md#parameter-conditions).
+With order auth, the check is against the caller's role profile, and a
+non-admin may send only the template's parameters (see
+[Checking an order against the profile](#checking-an-order-against-the-profile)).
 
 Every order sends the homerun notification. A caller that only wants to see
 the rendered claim (e.g. `claims render --stdout` / `--dry-run`) adds
@@ -272,6 +275,7 @@ the effective schema below).
 | `AUTH_TRUST_FORWARDED_USER` | `true`: the web UI's **Order** accepts the identity sthings-portal forwards (`X-Forwarded-User`, roles from `X-Forwarded-Groups`) | `false` |
 | `AUTH_ADMIN_ROLES` | Roles that may name any owner and order every template, whatever its `orderRoles` (comma list) | - |
 | `AUTH_LIST_REQUIRES_TOKEN` | `true`: without a bearer token the template list is empty and the template detail answers 401 (#154). Off, callers without a token (e.g. Backstage fields behind a proxy without auth) read the full templates as before. A token that fails verification is refused (401) either way | `false` |
+| `AUTH_SERVICE_CALLERS` | Token subjects (`sub`, the machine user's ID; comma list) of order services such as machinery-order-service. Only they may send the parameters an order service sets on every order (`order_id`, `management_cluster`, `requested_by`, `source_path`, `environment_config`) to a template that does not declare them (#154) | - |
 | `AUTH_ROLE_GROUPS` | Role -> Backstage group for `identity: owner` (`role=group:default/x`, comma list); replaces the explicit defaults, the `backstage-team-` prefix stays | sthings-backstage's: `backstage-platform=group:default/platform-team,backstage-developer=group:default/guests` |
 
 With the issuer set, the order endpoint checks the token with
@@ -424,8 +428,67 @@ narrows its `allowedOwners`. `GET
 /api/v1/whoami` lists the templates the caller may order with the same
 `profile` under `templates`. Without `AUTH_OIDC_ISSUER` nothing changes.
 
-_Status: the effective schema, the filtered list and whoami. The check of an
-order against the profile follows (#154)._
+#### Checking an order against the profile
+
+With `AUTH_OIDC_ISSUER` set, every order path checks the parameters against
+the caller's effective template: `POST .../order`, `POST .../order-pr` and the
+web UI's order and preview (the UI form is the effective one, too). A preview
+without a login uses the full template; ordering needs the login.
+
+- A value the template allows but the profile does not is a **400** per field
+  that says so: `"size": "not allowed for your role (allowed: small, medium)"`,
+  `"name": "not allowed for your role (at most 20 characters)"`. A value the template
+  itself refuses keeps the template's message. All fields come in one answer,
+  with the profile that applied:
+
+  ```json
+  {"error": "invalid parameters",
+   "fields": {"size": "not allowed for your role (allowed: small, medium)"},
+   "profile": {"match": "profile", "index": 0, "roles": ["backstage-developer"]}}
+  ```
+- A field the profile fixes or hides: a non-admin's value is ignored and
+  replaced by the fixed value or the default, not checked. A missing value
+  takes the profile's default (order-pr hands it to the workflow with the
+  other checked parameters); an empty value for a parameter the profile
+  limits takes the default or is left out.
+- **Types first:** a non-admin's every value is converted to its declared
+  type before anything else, and the checks run on the converted value --
+  exactly what the KCL module gets, so no other type sidesteps a pattern or
+  length. `string`: a number or bool becomes its text (`runner_count: 2` →
+  `"2"`); `boolean`: true/false or the strings; `integer` / `number`: a
+  number or its text (no `NaN`/`Inf`); `array` and any `multiselect`: a
+  list, a YAML/JSON flow list in a string (`"[ReadWriteOnce]"`), or a single
+  scalar as a one-item list; a parameter without a type is a string.
+  Numbers go out normalized (`"007"` → `"7"`, no hex or exponents). An
+  empty value is kept only as the empty value of its type (`""`, `[]`),
+  whitespace counts as empty, anything else empty is left out so the
+  default applies. What does not convert is a 400 per field and the only
+  message for it. A fixed controlling value is applied before anything
+  else, so the fields it shows are converted and checked like the rest.
+- **Parameters the template does not declare** are refused for a non-admin
+  (`"cpu": "not a parameter of this template"`). Every parameter reaches the
+  KCL module as a `-D` option, and modules read their inputs with
+  `option(name)`, so an undeclared one would bypass the profile. Only a
+  configured order service may add the parameters it sets on every order --
+  `order_id`, `management_cluster`, `requested_by`, `source_path`,
+  `environment_config` -- to a template that does not declare them:
+  `AUTH_SERVICE_CALLERS` lists the token subjects (`sub`, the machine user's
+  ID) of those services. Everybody else gets the 400; where the template
+  declares such a parameter, the profile decides as for any other. An order
+  service that renders with the orderer's token (machinery-order-service for
+  API orders) is the orderer then: the templates it orders through declare
+  the parameters it adds.
+- A template the caller may not order stays a **403**, before any field
+  check.
+- Admins (`AUTH_ADMIN_ROLES`) get the full template and may send any
+  parameter, as before. Without `AUTH_OIDC_ISSUER` nothing changes.
+- A profile `fixed` on a parameter a `valueFrom` function fills makes the
+  template invalid: the function would override the fixed value.
+
+A service that renders with its own token (an order service for orders it
+did not get a user token for) gets the profile of its own roles; with a
+`roles: ["*"]` catch-all it needs an admin role. A profile must not limit the
+parameters an order service sets.
 
 Clients can see what `owner` accepts (#147): with a bearer token,
 `GET /api/v1/claim-templates/{name}` sets `allowedOwners` (the login's ref,

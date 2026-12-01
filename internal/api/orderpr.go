@@ -108,7 +108,8 @@ func (s *Server) orderPR(ctx context.Context, tmpl *claimtemplate.ClaimTemplate,
 	if msg := orderPRBlocked(tmpl); msg != "" {
 		return nil, &orderRefused{status: http.StatusUnprocessableEntity, msg: "order as PR not possible: " + msg}
 	}
-	params, refused := s.bindIdentity(tmpl, params, id)
+	oc := s.orderCallerFor(tmpl, id)
+	params, refused := s.bindIdentity(oc.eff, params, id)
 	if refused != nil {
 		return nil, refused
 	}
@@ -117,18 +118,20 @@ func (s *Server) orderPR(ctx context.Context, tmpl *claimtemplate.ClaimTemplate,
 	}
 	// The workflow gets the checked parameters: values of parameters whose
 	// showWhen does not match are dropped (#135).
-	checked, err := claimtemplate.CheckParams(tmpl, params)
+	// The caller's profile applies (#154): fixed and hidden fields get their
+	// values here, so the workflow renders what was checked.
+	checked, err := oc.checkParams(params)
 	if err != nil {
-		status, body := orderErrorResponse(err, http.StatusUnprocessableEntity)
-		return nil, &orderRefused{status: status, msg: body.Error, fields: body.Fields}
+		status, body := oc.errorResponse(err, http.StatusUnprocessableEntity)
+		return nil, &orderRefused{status: status, msg: body.Error, fields: body.Fields, profile: body.Profile}
 	}
 	params = checked
 	logOrder(name, id, id.Name)
-	if _, err := s.order(tmpl, params, id.Name, false); err != nil {
+	if _, err := s.order(oc, params, id.Name, false); err != nil {
 		// Invalid parameters and module asserts are 400, a render that
 		// fails otherwise 422 as before.
-		status, body := orderErrorResponse(err, http.StatusUnprocessableEntity)
-		return nil, &orderRefused{status: status, msg: body.Error, fields: body.Fields}
+		status, body := oc.errorResponse(err, http.StatusUnprocessableEntity)
+		return nil, &orderRefused{status: status, msg: body.Error, fields: body.Fields, profile: body.Profile}
 	}
 
 	o := dispatch.Order{ID: newOrderID(), Template: name, Params: params, RequestedBy: id.Name, Reason: cleanReason(reason)}
@@ -204,7 +207,7 @@ func (s *Server) orderClaimPR(w http.ResponseWriter, r *http.Request) {
 	}
 	res, refused := s.orderPR(r.Context(), tmpl, req.Parameters, id, req.Reason)
 	if refused != nil {
-		writeParamError(w, refused.status, ParamErrorResponse{Error: refused.msg, Fields: refused.fields})
+		writeParamError(w, refused.status, ParamErrorResponse{Error: refused.msg, Fields: refused.fields, Profile: refused.profile})
 		return
 	}
 	resp := OrderPRResponse{
@@ -274,7 +277,7 @@ func (s *Server) uiOrderPR(w http.ResponseWriter, r *http.Request, tmpl *claimte
 		fail(status, publicAuthError(err))
 		return
 	}
-	params, err := formParams(tmpl, r.PostForm)
+	params, err := formParams(s.orderCallerFor(tmpl, &login).eff, tmpl, r.PostForm)
 	if err != nil {
 		fail(http.StatusBadRequest, err.Error())
 		return

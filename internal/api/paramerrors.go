@@ -15,6 +15,9 @@ import (
 type ParamErrorResponse struct {
 	Error  string                    `json:"error"`
 	Fields claimtemplate.FieldErrors `json:"fields,omitempty"`
+	// Profile is the caller's role profile when it decided the check
+	// (#154): which profile of the template applied.
+	Profile *ProfileView `json:"profile,omitempty"`
 }
 
 // errInvalidParameters is the error text of a field validation failure.

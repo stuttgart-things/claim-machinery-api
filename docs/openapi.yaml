@@ -158,6 +158,22 @@ paths:
         answers 400 with {"error":"invalid parameters","fields":{...}}. A
         failing assert of the KCL module answers 400 with only its message;
         other render failures are 500.
+
+        With order auth the check is against the caller's role profile
+        (#154): a value the template allows but the profile does not answers
+        400 with "not allowed for your role (allowed: ...)" in fields and the
+        profile that applied in profile; a non-admin's value for a field the
+        profile fixes or hides is ignored and replaced. A non-admin's values
+        are first converted to their declared type (a number becomes text in
+        a string field, a flow list "[a, b]" or a single value becomes a
+        list) and checked as converted, which is what KCL gets; what does
+        not convert is the only message for that field. A non-admin may send
+        only the template's parameters ("not a parameter of this template");
+        only token subjects in AUTH_SERVICE_CALLERS may add order_id,
+        management_cluster, requested_by, source_path and
+        environment_config to a template that does not declare them.
+        Admins get the full template; without order auth nothing changes.
+        POST .../order-pr and the web UI check the same.
       security:
         - {}
         - bearerAuth: []
@@ -201,6 +217,8 @@ paths:
               examples:
                 invalidParameters:
                   value: {"error": "invalid parameters", "fields": {"size": "use_case dev allows large or xlarge, got small"}}
+                outsideProfile:
+                  value: {"error": "invalid parameters", "fields": {"size": "not allowed for your role (allowed: small, medium)", "cpu": "not a parameter of this template", "access_modes": "must be a list of strings"}, "profile": {"match": "profile", "index": 0, "roles": ["backstage-developer"]}}
                 kclAssert:
                   value: {"error": "use_case dev needs size large or xlarge, got small"}
         '404':
@@ -240,7 +258,9 @@ paths:
         GITHUB_DISPATCH_WORKFLOW (default dispatch-order-claim.yaml) in
         GITHUB_DISPATCH_REPO (default stuttgart-things/stuttgart-things) on
         GITHUB_DISPATCH_REF (default main) with the inputs template, params
-        (the request's parameters as JSON), requested_by (the token's user,
+        (the checked parameters as JSON: with the caller's role profile
+        applied, fixed, hidden and profile defaults filled in, #154),
+        requested_by (the token's user,
         never taken from the body), reason and order_id. The workflow runs
         `claims render --layout source-path --create-pr`, which opens the
         pull request; merging it applies the order.
@@ -312,6 +332,10 @@ components:
           description: Parameter name -> what is wrong with its value (#135)
           additionalProperties:
             type: string
+        profile:
+          allOf:
+            - $ref: '#/components/schemas/ProfileView'
+          description: With order auth, the caller's role profile that decided the field check (#154)
     ClaimTemplate:
       type: object
       properties:
