@@ -118,18 +118,31 @@ func coerceInput(eff *ClaimTemplate, input map[string]interface{}) (map[string]i
 		out[k] = v
 	}
 	fields := FieldErrors{}
-	active, _ := ActiveParams(eff, input)
+	// The caller's values of fields the profile fixes or hides go first,
+	// shown or not: a fixed controlling value decides which fields are shown.
 	for _, p := range eff.Spec.Parameters {
-		v, sent := input[p.Name]
+		if p.Fixed {
+			delete(out, p.Name)
+		}
+	}
+	active, _ := ActiveParams(eff, out)
+	for _, p := range eff.Spec.Parameters {
+		v, sent := out[p.Name]
 		if !sent || !active[p.Name] {
 			continue
 		}
-		if p.Fixed {
-			delete(out, p.Name)
-			continue
+		if s, isString := v.(string); isString && strings.TrimSpace(s) == "" {
+			v = "" // whitespace only: empty
+			out[p.Name] = v
 		}
 		if isEmpty(v) {
-			continue // the default or the required check decides
+			// The default or the required check decides. An empty value
+			// is kept only where it is one of the type: "" for a string,
+			// [] for a list; anything else (null, "" for a number) goes.
+			if !emptyOfType(p, v) {
+				delete(out, p.Name)
+			}
+			continue
 		}
 		cv, msg := Coerce(p, v)
 		if msg != "" {
@@ -291,6 +304,22 @@ func (t *ClaimTemplate) Param(name string) (Parameter, bool) {
 	return Parameter{}, false
 }
 
+// emptyOfType: v is the empty value of p's type ("" for a string, an empty
+// list for a list parameter).
+func emptyOfType(p Parameter, v interface{}) bool {
+	if p.Multiselect || p.Type == "array" {
+		switch t := v.(type) {
+		case []string:
+			return len(t) == 0
+		case []interface{}:
+			return len(t) == 0
+		}
+		return false
+	}
+	s, isString := v.(string)
+	return isString && s == "" && (p.Type == "" || p.Type == "string")
+}
+
 // Coerce converts v to p's declared type, or says why it cannot.
 //   - string: a string; a number or a bool becomes its text ("2", "true");
 //     a list or an object is refused
@@ -303,8 +332,8 @@ func (t *ClaimTemplate) Param(name string) (Parameter, bool) {
 //     one item); the items become strings; anything else is refused
 //
 // Numbers and booleans become strings because that is what every client
-// that sends -p key=value sends, and what the render passes to KCL. Other
-// or missing types are left as they are.
+// that sends -p key=value sends, and what the render passes to KCL. A
+// parameter without a type is a string. Other types are left as they are.
 func Coerce(p Parameter, v interface{}) (interface{}, string) {
 	if p.Multiselect || p.Type == "array" {
 		list, ok := toStringList(v)
@@ -314,7 +343,9 @@ func Coerce(p Parameter, v interface{}) (interface{}, string) {
 		return list, ""
 	}
 	switch p.Type {
-	case "string":
+	case "string", "":
+		// a parameter without a type is a string (the render passes it as
+		// one), so pattern and length apply to it as text
 		if s, ok := scalarText(v); ok {
 			return s, ""
 		}
@@ -341,7 +372,9 @@ func Coerce(p Parameter, v interface{}) (interface{}, string) {
 			return strconv.FormatInt(t, 10), ""
 		case string:
 			if integerString.MatchString(t) {
-				return t, ""
+				if n, err := strconv.ParseInt(t, 10, 64); err == nil {
+					return strconv.FormatInt(n, 10), "" // "007" -> "7"
+				}
 			}
 		}
 		return nil, "must be a whole number"
@@ -356,8 +389,10 @@ func Coerce(p Parameter, v interface{}) (interface{}, string) {
 		case int64:
 			return strconv.FormatInt(t, 10), ""
 		case string:
-			if f, err := strconv.ParseFloat(t, 64); err == nil && !math.IsInf(f, 0) && !math.IsNaN(f) {
-				return t, ""
+			if decimalString.MatchString(t) {
+				if f, err := strconv.ParseFloat(t, 64); err == nil && !math.IsInf(f, 0) {
+					return strconv.FormatFloat(f, 'f', -1, 64), ""
+				}
 			}
 		}
 		return nil, "must be a number"
@@ -419,4 +454,8 @@ func toStringList(v interface{}) ([]string, bool) {
 	return out, true
 }
 
-var integerString = regexp.MustCompile(`^-?[0-9]+$`)
+var (
+	integerString = regexp.MustCompile(`^-?[0-9]+$`)
+	// decimalString: no hex, no exponent tricks, no NaN/Inf
+	decimalString = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
+)

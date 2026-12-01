@@ -458,8 +458,13 @@ without a login uses the full template; ordering needs the login.
   `"2"`); `boolean`: true/false or the strings; `integer` / `number`: a
   number or its text (no `NaN`/`Inf`); `array` and any `multiselect`: a
   list, a YAML/JSON flow list in a string (`"[ReadWriteOnce]"`), or a single
-  scalar as a one-item list. What does not convert is a 400 per field and
-  the only message for it.
+  scalar as a one-item list; a parameter without a type is a string.
+  Numbers go out normalized (`"007"` → `"7"`, no hex or exponents). An
+  empty value is kept only as the empty value of its type (`""`, `[]`),
+  whitespace counts as empty, anything else empty is left out so the
+  default applies. What does not convert is a 400 per field and the only
+  message for it. A fixed controlling value is applied before anything
+  else, so the fields it shows are converted and checked like the rest.
 - **Parameters the template does not declare** are refused for a non-admin
   (`"cpu": "not a parameter of this template"`). Every parameter reaches the
   KCL module as a `-D` option, and modules read their inputs with

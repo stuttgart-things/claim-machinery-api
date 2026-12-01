@@ -117,7 +117,11 @@ func TestCoerce(t *testing.T) {
 		{arr, map[string]interface{}{"a": "b"}, bad},
 		{msel, "x", []string{"x"}},
 		{msel, []interface{}{"x"}, []string{"x"}},
-		{Parameter{Name: "u"}, float64(1), float64(1)}, // no type: left as it is
+		{Parameter{Name: "u"}, float64(1), "1"},           // no type: a string
+		{Parameter{Name: "u"}, []interface{}{"A B"}, bad}, // ... not a list
+		{num, "007", "7"},
+		{flt, "0x1p4", bad},
+		{flt, "1e3", bad},
 	}
 	for _, c := range cases {
 		got, msg := Coerce(c.p, c.v)
@@ -172,8 +176,8 @@ func TestCheckCallerEmptyLimited(t *testing.T) {
 	if _, ok := out["size"]; ok {
 		t.Errorf("size = %v, want left out (no default)", out["size"])
 	}
-	if out["zone"] != "z1" {
-		t.Errorf("zone = %v, want the default z1", out["zone"])
+	if z, ok := out["zone"]; ok && z != "z1" {
+		t.Errorf("zone = %v, want the default z1 or left out (the merge sets it)", z)
 	}
 	if v, ok := out["note"]; !ok || v != "" {
 		t.Errorf("note = %v, want kept (not limited)", v)
@@ -204,5 +208,66 @@ func TestCheckLimitDefaultValueFrom(t *testing.T) {
 	got := checkLimit(p, ParameterLimit{Default: "x"})
 	if len(got) == 0 || !strings.Contains(got[0], "default does not apply") {
 		t.Fatalf("checkLimit = %v", got)
+	}
+}
+
+// A field shown only because the profile fixes its controlling parameter is
+// converted (and checked as converted) and, when the profile hides it too,
+// its value is ignored -- whatever the caller sent for the controlling one.
+func TestCheckCallerFixedControlling(t *testing.T) {
+	dev := map[string][]string{"use_case": {"dev"}}
+	base := &ClaimTemplate{Spec: ClaimTemplateSpec{Parameters: []Parameter{
+		{Name: "use_case", Type: "string", Default: "prod", Enum: []string{"prod", "dev"}},
+		{Name: "comment", Type: "string", Pattern: "^[a-z]+$", ShowWhen: dev},
+		{Name: "zone", Type: "string", Default: "z1", Enum: []string{"z1", "z2"}, ShowWhen: dev},
+	}}}
+	eff := base.Effective(&RoleProfile{Roles: []string{"dev"}, Parameters: map[string]ParameterLimit{
+		"use_case": {Fixed: "dev"}, "zone": {Hidden: true},
+	}})
+	strict := CallerCheck{Base: base, StrictTypes: true}
+
+	_, err := CheckCaller(eff, map[string]interface{}{"use_case": "prod", "comment": []interface{}{"X; Y"}}, strict)
+	verr, ok := err.(*ValidationError)
+	if !ok || verr.Fields["comment"] != "must be a string" {
+		t.Fatalf("A: err = %v, want comment refused", err)
+	}
+	out, err := CheckCaller(eff, map[string]interface{}{"use_case": "prod", "zone": "z2", "comment": "ok"}, strict)
+	if err != nil {
+		t.Fatalf("B: %v", err)
+	}
+	if out["use_case"] != "dev" || out["zone"] != "z1" {
+		t.Fatalf("B: out = %v, want use_case dev, zone z1", out)
+	}
+}
+
+// Empty values: whitespace is empty, a string keeps "", a list keeps [],
+// anything else empty is left out; an untyped field is checked as text.
+func TestCheckCallerEmptyAndUntyped(t *testing.T) {
+	base := &ClaimTemplate{Spec: ClaimTemplateSpec{Parameters: []Parameter{
+		{Name: "s", Type: "string", Pattern: "^[a-z]+$"},
+		{Name: "i", Type: "integer"},
+		{Name: "l", Type: "array"},
+		{Name: "u", Pattern: "^[a-z]+$"},
+	}}}
+	strict := CallerCheck{Base: base, StrictTypes: true}
+	out, err := CheckCaller(base, map[string]interface{}{"s": "   ", "i": "", "l": []interface{}{}, "u": nil}, strict)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out["s"] != "" {
+		t.Errorf("s = %#v, want \"\"", out["s"])
+	}
+	if _, ok := out["i"]; ok {
+		t.Errorf("i = %#v, want left out", out["i"])
+	}
+	if l, ok := out["l"].([]interface{}); !ok || len(l) != 0 {
+		t.Errorf("l = %#v, want []", out["l"])
+	}
+	if _, ok := out["u"]; ok {
+		t.Errorf("u = %#v, want left out", out["u"])
+	}
+	_, err = CheckCaller(base, map[string]interface{}{"u": float64(12)}, strict)
+	if verr, ok := err.(*ValidationError); !ok || verr.Fields["u"] != "does not match ^[a-z]+$" {
+		t.Fatalf("untyped 12: %v", err)
 	}
 }
