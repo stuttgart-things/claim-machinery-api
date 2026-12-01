@@ -1,3 +1,10 @@
+# [0.38.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.37.0...v0.38.0) (2026-12-01)
+
+
+### Features
+
+* **profiles:** native-vm templates at xr-native-vm 0.5.1, with role profiles ([#154](https://github.com/stuttgart-things/claim-machinery-api/issues/154)) ([#163](https://github.com/stuttgart-things/claim-machinery-api/issues/163)) ([689dcac](https://github.com/stuttgart-things/claim-machinery-api/commit/689dcacc9c59b552db3e6292e84cbf6c088fe9b0)), closes [stuttgart-things/kcl#416](https://github.com/stuttgart-things/kcl/issues/416)
+
 # [0.37.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.36.0...v0.37.0) (2026-12-01)
 
 
