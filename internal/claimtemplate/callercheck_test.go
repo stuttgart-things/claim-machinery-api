@@ -1,6 +1,7 @@
 package claimtemplate
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -69,48 +70,65 @@ func TestCheckLimitFixedMultiselect(t *testing.T) {
 	}
 }
 
-// TypeError per declared type: the value is strict, the encoding as a
-// string (the claims CLI's -p key=value) stays valid.
-func TestTypeError(t *testing.T) {
+// Coerce per declared type: the value is converted to what the module gets,
+// or refused.
+func TestCoerce(t *testing.T) {
 	str := Parameter{Name: "s", Type: "string"}
 	boo := Parameter{Name: "b", Type: "boolean"}
 	num := Parameter{Name: "i", Type: "integer"}
 	flt := Parameter{Name: "n", Type: "number"}
 	arr := Parameter{Name: "a", Type: "array"}
 	msel := Parameter{Name: "m", Type: "string", Multiselect: true, Enum: []string{"x", "y"}}
+	const bad = "!"
 	cases := []struct {
 		p    Parameter
 		v    interface{}
-		want string
+		want interface{} // bad: refused
 	}{
-		{str, "web", ""},
-		{str, float64(12345), "must be a string"},
-		{str, []interface{}{"webserverxyz"}, "must be a string"},
-		{str, true, "must be a string"},
-		{boo, true, ""},
-		{boo, "false", ""},
-		{boo, "yes", "must be true or false"},
-		{boo, float64(1), "must be true or false"},
-		{num, float64(3), ""},
-		{num, "3", ""},
-		{num, "-2", ""},
-		{num, float64(2.5), "must be a whole number"},
-		{num, "3a", "must be a whole number"},
-		{num, []interface{}{"3"}, "must be a whole number"},
-		{flt, "2.5", ""},
-		{flt, float64(2.5), ""},
-		{flt, "x", "must be a number"},
-		{arr, []interface{}{"a", "b"}, ""},
-		{arr, []string{"a"}, ""},
-		{arr, "a", "must be a list of strings"},
-		{arr, []interface{}{"a", float64(1)}, "must be a list of strings"},
-		{msel, []interface{}{"x"}, ""},
-		{msel, "x", "must be a list of strings"},
-		{Parameter{Name: "u"}, float64(1), ""}, // no type: not checked
+		{str, "web", "web"},
+		{str, float64(2), "2"}, // runner_count: 2 in a string field
+		{str, float64(2.5), "2.5"},
+		{str, true, "true"},
+		{str, []interface{}{"webserverxyz"}, bad},
+		{str, map[string]interface{}{"a": "b"}, bad},
+		{boo, true, "true"},
+		{boo, "false", "false"},
+		{boo, "yes", bad},
+		{boo, float64(1), bad},
+		{num, float64(3), "3"},
+		{num, "3", "3"},
+		{num, "-2", "-2"},
+		{num, float64(2.5), bad},
+		{num, "3a", bad},
+		{num, []interface{}{"3"}, bad},
+		{flt, "2.5", "2.5"},
+		{flt, float64(2.5), "2.5"},
+		{flt, "NaN", bad},
+		{flt, "Inf", bad},
+		{arr, []interface{}{"a", "b"}, []string{"a", "b"}},
+		{arr, []string{"a"}, []string{"a"}},
+		{arr, "[ReadWriteOnce]", []string{"ReadWriteOnce"}},
+		{arr, "[a, 1, true]", []string{"a", "1", "true"}},
+		{arr, "a", []string{"a"}},
+		{arr, float64(1), []string{"1"}},
+		{arr, "[a, [b]]", bad},
+		{arr, "[a,", bad},
+		{arr, []interface{}{"a", []interface{}{"b"}}, bad},
+		{arr, map[string]interface{}{"a": "b"}, bad},
+		{msel, "x", []string{"x"}},
+		{msel, []interface{}{"x"}, []string{"x"}},
+		{Parameter{Name: "u"}, float64(1), float64(1)}, // no type: left as it is
 	}
 	for _, c := range cases {
-		if got := TypeError(c.p, c.v); got != c.want {
-			t.Errorf("TypeError(%s %s, %#v) = %q, want %q", c.p.Type, c.p.Name, c.v, got, c.want)
+		got, msg := Coerce(c.p, c.v)
+		if c.want == bad {
+			if msg == "" {
+				t.Errorf("Coerce(%s, %#v) = %#v, want refused", c.p.Type, c.v, got)
+			}
+			continue
+		}
+		if msg != "" || fmt.Sprintf("%#v", got) != fmt.Sprintf("%#v", c.want) {
+			t.Errorf("Coerce(%s, %#v) = %#v, %q; want %#v", c.p.Type, c.v, got, msg, c.want)
 		}
 	}
 }

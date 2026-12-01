@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 // Checking an order against the caller's role profile (#154, step 3).
@@ -58,7 +60,12 @@ const (
 // the caller rules of c. The error is a *ValidationError with every field
 // that is wrong.
 func CheckCaller(eff *ClaimTemplate, input map[string]interface{}, c CallerCheck) (map[string]interface{}, error) {
-	out, err := CheckParams(eff, input)
+	in := input
+	typeFields := FieldErrors{}
+	if c.StrictTypes {
+		in, typeFields = coerceInput(eff, input)
+	}
+	out, err := CheckParams(eff, in)
 	fields := FieldErrors{}
 	if err != nil {
 		verr, ok := err.(*ValidationError)
@@ -70,20 +77,12 @@ func CheckCaller(eff *ClaimTemplate, input map[string]interface{}, c CallerCheck
 		}
 	}
 	if c.Base != nil {
-		roleMessages(eff, c.Base, input, fields)
-		profileStrings(eff, c.Base, input, fields)
+		roleMessages(eff, c.Base, in, fields)
+		profileStrings(eff, c.Base, in, fields)
 	}
-	if c.StrictTypes {
-		active, _ := ActiveParams(eff, input)
-		for _, p := range eff.Spec.Parameters {
-			v, sent := input[p.Name]
-			if !sent || isEmpty(v) || !active[p.Name] {
-				continue // the default or the required check decides; an inactive value is dropped
-			}
-			if msg := TypeError(p, v); msg != "" {
-				fields[p.Name] = msg
-			}
-		}
+	// a wrong type is the only message for its field
+	for k, v := range typeFields {
+		fields[k] = v
 	}
 	if c.RejectUnknown {
 		declared := make(map[string]bool, len(eff.Spec.Parameters))
@@ -106,6 +105,41 @@ func CheckCaller(eff *ClaimTemplate, input map[string]interface{}, c CallerCheck
 		}
 	}
 	return out, nil
+}
+
+// coerceInput is input with every value of an active declared parameter
+// converted to its type (Coerce); the checks and the render see the
+// converted value. A value for a field the profile fixes or hides is
+// dropped: the fixed value or the default replaces it. A value that does
+// not convert is left out and named in the second result.
+func coerceInput(eff *ClaimTemplate, input map[string]interface{}) (map[string]interface{}, FieldErrors) {
+	out := make(map[string]interface{}, len(input))
+	for k, v := range input {
+		out[k] = v
+	}
+	fields := FieldErrors{}
+	active, _ := ActiveParams(eff, input)
+	for _, p := range eff.Spec.Parameters {
+		v, sent := input[p.Name]
+		if !sent || !active[p.Name] {
+			continue
+		}
+		if p.Fixed {
+			delete(out, p.Name)
+			continue
+		}
+		if isEmpty(v) {
+			continue // the default or the required check decides
+		}
+		cv, msg := Coerce(p, v)
+		if msg != "" {
+			fields[p.Name] = msg
+			delete(out, p.Name)
+			continue
+		}
+		out[p.Name] = cv
+	}
+	return out, fields
 }
 
 // clearEmpty: an empty value ("", null, []) for a parameter the profile
@@ -257,72 +291,132 @@ func (t *ClaimTemplate) Param(name string) (Parameter, bool) {
 	return Parameter{}, false
 }
 
-// TypeError says why v is not a value of p's declared type, or "".
-//   - string: a string
-//   - boolean: a bool, or "true" / "false"
-//   - integer: a whole JSON number, or a string of decimal digits (an
-//     optional leading -); clients that send every value as a string (the
-//     claims CLI's -p key=value) stay valid
-//   - number: a JSON number, or a string that parses as one
-//   - array, and any multiselect parameter: a list of strings
+// Coerce converts v to p's declared type, or says why it cannot.
+//   - string: a string; a number or a bool becomes its text ("2", "true");
+//     a list or an object is refused
+//   - boolean: a bool or "true" / "false", as the string "true" / "false"
+//   - integer: a whole number, or a string of decimal digits (optional
+//     leading -), as its decimal text
+//   - number: a finite number, or a string that parses as one, as its text
+//   - array, and any multiselect parameter: a list of scalars, a YAML/JSON
+//     flow list in a string ("[a, b]"), or a single scalar (a list with
+//     one item); the items become strings; anything else is refused
 //
-// Other or missing types are not checked.
-func TypeError(p Parameter, v interface{}) string {
+// Numbers and booleans become strings because that is what every client
+// that sends -p key=value sends, and what the render passes to KCL. Other
+// or missing types are left as they are.
+func Coerce(p Parameter, v interface{}) (interface{}, string) {
 	if p.Multiselect || p.Type == "array" {
-		switch t := v.(type) {
-		case []string:
-			return ""
-		case []interface{}:
-			for _, it := range t {
-				if _, ok := it.(string); !ok {
-					return "must be a list of strings"
-				}
-			}
-			return ""
+		list, ok := toStringList(v)
+		if !ok {
+			return nil, "must be a list of strings"
 		}
-		return "must be a list of strings"
+		return list, ""
 	}
 	switch p.Type {
 	case "string":
-		if _, ok := v.(string); !ok {
-			return "must be a string"
+		if s, ok := scalarText(v); ok {
+			return s, ""
 		}
+		return nil, "must be a string"
 	case "boolean":
 		switch t := v.(type) {
 		case bool:
+			return strconv.FormatBool(t), ""
 		case string:
-			if t != "true" && t != "false" {
-				return "must be true or false"
+			if t == "true" || t == "false" {
+				return t, ""
 			}
-		default:
-			return "must be true or false"
 		}
+		return nil, "must be true or false"
 	case "integer":
 		switch t := v.(type) {
-		case int, int32, int64:
 		case float64:
-			if t != math.Trunc(t) || math.IsInf(t, 0) {
-				return "must be a whole number"
+			if t == math.Trunc(t) && !math.IsInf(t, 0) {
+				return strconv.FormatFloat(t, 'f', -1, 64), ""
 			}
+		case int:
+			return strconv.Itoa(t), ""
+		case int64:
+			return strconv.FormatInt(t, 10), ""
 		case string:
-			if !integerString.MatchString(t) {
-				return "must be a whole number"
+			if integerString.MatchString(t) {
+				return t, ""
 			}
-		default:
-			return "must be a whole number"
 		}
+		return nil, "must be a whole number"
 	case "number":
 		switch t := v.(type) {
-		case int, int32, int64, float64:
-		case string:
-			if _, err := strconv.ParseFloat(t, 64); err != nil {
-				return "must be a number"
+		case float64:
+			if !math.IsInf(t, 0) && !math.IsNaN(t) {
+				return strconv.FormatFloat(t, 'f', -1, 64), ""
 			}
-		default:
-			return "must be a number"
+		case int:
+			return strconv.Itoa(t), ""
+		case int64:
+			return strconv.FormatInt(t, 10), ""
+		case string:
+			if f, err := strconv.ParseFloat(t, 64); err == nil && !math.IsInf(f, 0) && !math.IsNaN(f) {
+				return t, ""
+			}
 		}
+		return nil, "must be a number"
 	}
-	return ""
+	return v, ""
+}
+
+// scalarText is a string, number or bool as text.
+func scalarText(v interface{}) (string, bool) {
+	switch t := v.(type) {
+	case string:
+		return t, true
+	case bool:
+		return strconv.FormatBool(t), true
+	case float64:
+		if math.IsInf(t, 0) || math.IsNaN(t) {
+			return "", false
+		}
+		return strconv.FormatFloat(t, 'f', -1, 64), true
+	case int:
+		return strconv.Itoa(t), true
+	case int64:
+		return strconv.FormatInt(t, 10), true
+	}
+	return "", false
+}
+
+// toStringList is v as a list of strings (see Coerce).
+func toStringList(v interface{}) ([]string, bool) {
+	var items []interface{}
+	switch t := v.(type) {
+	case []string:
+		return t, true
+	case []interface{}:
+		items = t
+	case string:
+		s := strings.TrimSpace(t)
+		if !strings.HasPrefix(s, "[") {
+			return []string{t}, true
+		}
+		if err := yaml.Unmarshal([]byte(s), &items); err != nil {
+			return nil, false
+		}
+	default:
+		s, ok := scalarText(v)
+		if !ok {
+			return nil, false
+		}
+		return []string{s}, true
+	}
+	out := make([]string, 0, len(items))
+	for _, it := range items {
+		s, ok := scalarText(it)
+		if !ok {
+			return nil, false
+		}
+		out = append(out, s)
+	}
+	return out, true
 }
 
 var integerString = regexp.MustCompile(`^-?[0-9]+$`)

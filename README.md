@@ -275,6 +275,7 @@ the effective schema below).
 | `AUTH_TRUST_FORWARDED_USER` | `true`: the web UI's **Order** accepts the identity sthings-portal forwards (`X-Forwarded-User`, roles from `X-Forwarded-Groups`) | `false` |
 | `AUTH_ADMIN_ROLES` | Roles that may name any owner and order every template, whatever its `orderRoles` (comma list) | - |
 | `AUTH_LIST_REQUIRES_TOKEN` | `true`: without a bearer token the template list is empty and the template detail answers 401 (#154). Off, callers without a token (e.g. Backstage fields behind a proxy without auth) read the full templates as before. A token that fails verification is refused (401) either way | `false` |
+| `AUTH_SERVICE_CALLERS` | Token subjects (`sub`, the machine user's ID; comma list) of order services such as machinery-order-service. Only they may send the parameters an order service sets on every order (`order_id`, `management_cluster`, `requested_by`, `source_path`, `environment_config`) to a template that does not declare them (#154) | - |
 | `AUTH_ROLE_GROUPS` | Role -> Backstage group for `identity: owner` (`role=group:default/x`, comma list); replaces the explicit defaults, the `backstage-team-` prefix stays | sthings-backstage's: `backstage-platform=group:default/platform-team,backstage-developer=group:default/guests` |
 
 With the issuer set, the order endpoint checks the token with
@@ -436,7 +437,7 @@ without a login uses the full template; ordering needs the login.
 
 - A value the template allows but the profile does not is a **400** per field
   that says so: `"size": "not allowed for your role (allowed: small, medium)"`,
-  `"lab": "is fixed to labul-proxmox for your role"`. A value the template
+  `"name": "not allowed for your role (at most 20 characters)"`. A value the template
   itself refuses keeps the template's message. All fields come in one answer,
   with the profile that applied:
 
@@ -445,27 +446,33 @@ without a login uses the full template; ordering needs the login.
    "fields": {"size": "not allowed for your role (allowed: small, medium)"},
    "profile": {"match": "profile", "index": 0, "roles": ["backstage-developer"]}}
   ```
-- A fixed or hidden field gets its value when it is left out or sent empty;
-  any other value is refused. A missing value takes the profile's default
-  (order-pr hands it to the workflow with the other checked parameters).
-- **Types first:** a non-admin's every value is checked against its declared
-  type before anything else, a wrong type is a 400 per field and the only
-  message for it (no other type sidesteps a pattern or length): `string` a
-  string; `boolean` true/false (or the strings); `integer` a whole number,
-  also as a string of digits; `number` a number, also as a string;
-  `array` and any `multiselect` a **list** of strings (a single string is
-  refused). Strings for numbers and booleans stay valid because clients
-  such as the claims CLI (`-p key=value`) send every value as a string.
+- A field the profile fixes or hides: a non-admin's value is ignored and
+  replaced by the fixed value or the default, not checked. A missing value
+  takes the profile's default (order-pr hands it to the workflow with the
+  other checked parameters); an empty value for a parameter the profile
+  limits takes the default or is left out.
+- **Types first:** a non-admin's every value is converted to its declared
+  type before anything else, and the checks run on the converted value --
+  exactly what the KCL module gets, so no other type sidesteps a pattern or
+  length. `string`: a number or bool becomes its text (`runner_count: 2` →
+  `"2"`); `boolean`: true/false or the strings; `integer` / `number`: a
+  number or its text (no `NaN`/`Inf`); `array` and any `multiselect`: a
+  list, a YAML/JSON flow list in a string (`"[ReadWriteOnce]"`), or a single
+  scalar as a one-item list. What does not convert is a 400 per field and
+  the only message for it.
 - **Parameters the template does not declare** are refused for a non-admin
   (`"cpu": "not a parameter of this template"`). Every parameter reaches the
   KCL module as a `-D` option, and modules read their inputs with
-  `option(name)`, so an undeclared one would bypass the profile. Exempt are
-  the parameters an order service sets itself on every order: `order_id`,
-  `management_cluster`, `requested_by`, `source_path`,
-  `environment_config`. A template should declare every input of its module
-  a caller may set. The exemption holds for every caller, not only for
-  order services: a module should read these only where the template
-  declares them.
+  `option(name)`, so an undeclared one would bypass the profile. Only a
+  configured order service may add the parameters it sets on every order --
+  `order_id`, `management_cluster`, `requested_by`, `source_path`,
+  `environment_config` -- to a template that does not declare them:
+  `AUTH_SERVICE_CALLERS` lists the token subjects (`sub`, the machine user's
+  ID) of those services. Everybody else gets the 400; where the template
+  declares such a parameter, the profile decides as for any other. An order
+  service that renders with the orderer's token (machinery-order-service for
+  API orders) is the orderer then: the templates it orders through declare
+  the parameters it adds.
 - A template the caller may not order stays a **403**, before any field
   check.
 - Admins (`AUTH_ADMIN_ROLES`) get the full template and may send any

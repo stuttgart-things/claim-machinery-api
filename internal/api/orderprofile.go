@@ -13,13 +13,15 @@ import (
 //   - identity rules, parameter checks, the merge of defaults and the render
 //     use the effective template (Effective): a value outside the profile
 //     is a 400 per field, a fixed or hidden field gets its value;
-//   - a non-admin caller may send only the template's parameters plus the
-//     ones an order service sets itself (claimtemplate.ServiceParams);
-//     anything else would reach the KCL module as a -D option and bypass
-//     the profile;
-//   - a non-admin caller's values are checked against their declared type
-//     first (claimtemplate.TypeError), so no other type sidesteps a
-//     pattern or length;
+//   - a non-admin caller may send only the template's parameters; anything
+//     else would reach the KCL module as a -D option and bypass the
+//     profile. Only a configured order service (AUTH_SERVICE_CALLERS) may
+//     add the parameters it sets on every order (claimtemplate.ServiceParams)
+//     to a template that does not declare them;
+//   - a non-admin caller's values are converted to their declared type
+//     first (claimtemplate.Coerce) and checked as converted -- the value
+//     the module gets, so no other type sidesteps a pattern or length; a
+//     value of a field the profile fixes or hides is ignored and replaced;
 //   - the notification lists the order as the full template describes it.
 //
 // Admins (AUTH_ADMIN_ROLES) get the full template. Without order auth, or
@@ -49,8 +51,11 @@ func (s *Server) orderCallerFor(tmpl *claimtemplate.ClaimTemplate, id *auth.Iden
 	oc.check = claimtemplate.CallerCheck{Base: tmpl}
 	if !cfg.IsAdmin(*id) {
 		oc.check.RejectUnknown = true
-		oc.check.Allow = claimtemplate.ServiceParams
 		oc.check.StrictTypes = true
+		if cfg.IsServiceCaller(*id) {
+			// an order service (AUTH_SERVICE_CALLERS) sets these itself
+			oc.check.Allow = claimtemplate.ServiceParams
+		}
 	}
 	return oc
 }

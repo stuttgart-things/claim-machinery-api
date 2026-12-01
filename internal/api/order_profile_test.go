@@ -110,18 +110,15 @@ func TestOrderProfileOutside(t *testing.T) {
 	assert.Equal(t, "must be one of small, medium, large, got huge", resp.Fields["size"])
 }
 
-// A fixed field: another value is refused; omitted or sent empty, the fixed
-// value is rendered.
+// A field the profile fixes: whatever the caller sends -- another value,
+// nothing, empty -- is ignored, the fixed value is rendered.
 func TestOrderProfileFixed(t *testing.T) {
 	s, iss, got := newProfileOrderServer(t, nil)
 	dev := token(t, iss, "backstage-developer")
 
-	w := apiOrder(s, vmOrder, orderJSON(map[string]interface{}{"name": "web", "lab": "b"}), "Authorization", dev)
-	assert.Equal(t, "is fixed to a for your role", paramErrorOf(t, w.Code, w.Body).Fields["lab"])
-
-	for _, params := range []map[string]interface{}{{"name": "web"}, {"name": "web", "lab": ""}} {
+	for _, params := range []map[string]interface{}{{"name": "web"}, {"name": "web", "lab": ""}, {"name": "web", "lab": "b"}, {"name": "web", "lab": 7}} {
 		*got = nil
-		w = apiOrder(s, vmOrder, orderJSON(params), "Authorization", dev)
+		w := apiOrder(s, vmOrder, orderJSON(params), "Authorization", dev)
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 		assert.Equal(t, "a", (*got)["lab"], "params %v", params)
 	}
@@ -133,10 +130,8 @@ func TestOrderProfileHiddenAndLength(t *testing.T) {
 	s, iss, got := newProfileOrderServer(t, nil)
 	dev := token(t, iss, "backstage-developer")
 
+	// a hidden field: the value sent is ignored, the default rendered
 	w := apiOrder(s, vm2Order, orderJSON(map[string]interface{}{"name": "web", "zone": "z2"}), "Authorization", dev)
-	assert.Equal(t, "is fixed to z1 for your role", paramErrorOf(t, w.Code, w.Body).Fields["zone"])
-
-	w = apiOrder(s, vm2Order, orderJSON(map[string]interface{}{"name": "web"}), "Authorization", dev)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.Equal(t, "z1", (*got)["zone"])
 
@@ -144,10 +139,12 @@ func TestOrderProfileHiddenAndLength(t *testing.T) {
 	assert.Equal(t, "not allowed for your role (at most 5 characters)", paramErrorOf(t, w.Code, w.Body).Fields["name"])
 
 	// a value that is not a string cannot slip past the profile's length
-	for _, v := range []interface{}{[]string{"webserver"}, 12345, true} {
-		w = apiOrder(s, vm2Order, orderJSON(map[string]interface{}{"name": v}), "Authorization", dev)
-		assert.Equal(t, "must be a string", paramErrorOf(t, w.Code, w.Body).Fields["name"], "%#v", v)
-	}
+	w = apiOrder(s, vm2Order, orderJSON(map[string]interface{}{"name": []string{"webserver"}}), "Authorization", dev)
+	assert.Equal(t, "must be a string", paramErrorOf(t, w.Code, w.Body).Fields["name"])
+	// a number is checked as the text the module gets: "123456" breaks the
+	// template's pattern like the string would
+	w = apiOrder(s, vm2Order, orderJSON(map[string]interface{}{"name": 123456}), "Authorization", dev)
+	assert.Equal(t, "does not match ^[a-z]+$", paramErrorOf(t, w.Code, w.Body).Fields["name"])
 	// an admin is not type-checked (unchanged)
 	w = apiOrder(s, vm2Order, orderJSON(map[string]interface{}{"name": "web", "zone": "z1"}), "Authorization", token(t, iss, "backstage-platform"))
 	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
@@ -159,7 +156,7 @@ func TestOrderProfileHiddenAndLength(t *testing.T) {
 // Several bad fields come in one 400.
 func TestOrderProfileAllFields(t *testing.T) {
 	s, iss, _ := newProfileOrderServer(t, nil)
-	w := apiOrder(s, vm2Order, orderJSON(map[string]interface{}{"name": "webserver", "size": "large", "zone": "z2", "cpu": "32"}),
+	w := apiOrder(s, vm2Order, orderJSON(map[string]interface{}{"name": "webserver", "size": "large", "use_case": 3, "cpu": "32"}),
 		"Authorization", token(t, iss, "backstage-developer"))
 	resp := paramErrorOf(t, w.Code, w.Body)
 	assert.Len(t, resp.Fields, 4, resp.Fields)
@@ -228,11 +225,12 @@ func TestOrderProfileUnknownParameter(t *testing.T) {
 	w = apiOrder(s, "/api/v1/claim-templates/open/order?notify=false", orderJSON(map[string]interface{}{"y": "1", "cpu": "32"}), "Authorization", dev)
 	assert.Equal(t, "not a parameter of this template", paramErrorOf(t, w.Code, w.Body).Fields["cpu"])
 
-	// what an order service sets itself is let through
+	// what an order service sets itself: refused for anyone else ...
 	service := map[string]interface{}{"name": "web", "order_id": "o-1", "management_cluster": "mc", "source_path": "orders/web.yaml", "environment_config": "lab"}
 	w = apiOrder(s, vmOrder, orderJSON(service), "Authorization", dev)
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	assert.Equal(t, "lab", (*got)["environment_config"])
+	resp = paramErrorOf(t, w.Code, w.Body)
+	assert.Equal(t, "not a parameter of this template", resp.Fields["management_cluster"])
+	assert.Len(t, resp.Fields, 4)
 
 	w = apiOrder(s, vmOrder, orderJSON(map[string]interface{}{"name": "web", "cpu": "32"}), "Authorization", token(t, iss, "backstage-platform"))
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
@@ -335,4 +333,67 @@ func TestOrderProfileUI(t *testing.T) {
 	// an admin sees the full form
 	admin := []string{"X-Forwarded-User", "patrick@sthings.example", "X-Forwarded-Groups", "backstage-platform"}
 	assert.Contains(t, serve(s, http.MethodGet, "/ui/templates/vm", nil, admin...).Body.String(), `<option value="large"`)
+}
+
+// tokenSub is a token for subject sub with roles.
+func tokenSub(t *testing.T, iss *authtest.Issuer, sub string, roles ...string) string {
+	c := iss.Claims(orderAudience)
+	c["sub"] = sub
+	r := map[string]any{}
+	for _, role := range roles {
+		r[role] = map[string]any{"1": "org"}
+	}
+	c[auth.ZitadelRolesClaim] = r
+	return "Bearer " + iss.Sign(t, c)
+}
+
+// Only a configured order service (AUTH_SERVICE_CALLERS, by token subject)
+// may set the service parameters on a template that does not declare them;
+// a developer setting management_cluster gets a 400.
+func TestOrderProfileServiceCallers(t *testing.T) {
+	s, iss, got := newProfileOrderServer(t, func(c *auth.Config) { c.ServiceCallers = []string{"mos-machine-user"} })
+	params := map[string]interface{}{"name": "web", "management_cluster": "machinery-x", "order_id": "o-1"}
+
+	w := apiOrder(s, vmOrder, orderJSON(params), "Authorization", tokenSub(t, iss, "developer-1", "backstage-developer"))
+	assert.Equal(t, "not a parameter of this template", paramErrorOf(t, w.Code, w.Body).Fields["management_cluster"])
+
+	w = apiOrder(s, vmOrder, orderJSON(params), "Authorization", tokenSub(t, iss, "mos-machine-user", "backstage-developer"))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Equal(t, "machinery-x", (*got)["management_cluster"])
+
+	// a declared one: the profile decides, for everybody
+	next := append(profiledTemplates(), conditionedTemplate())
+	next[0].Spec.Parameters = append(next[0].Spec.Parameters, claimtemplate.Parameter{Name: "management_cluster", Type: "string"})
+	s.UpdateTemplates(next)
+	w = apiOrder(s, vmOrder, orderJSON(map[string]interface{}{"name": "web", "management_cluster": "machinery-y"}), "Authorization", tokenSub(t, iss, "developer-1", "backstage-developer"))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Equal(t, "machinery-y", (*got)["management_cluster"])
+	next[0].Spec.Profiles[0].Parameters["management_cluster"] = claimtemplate.ParameterLimit{Enum: []string{"machinery-z"}}
+	require.Empty(t, next[0].CheckProfiles())
+	s.UpdateTemplates(next)
+	w = apiOrder(s, vmOrder, orderJSON(map[string]interface{}{"name": "web", "management_cluster": "machinery-y"}), "Authorization", tokenSub(t, iss, "developer-1", "backstage-developer"))
+	assert.Equal(t, "not allowed for your role (allowed: machinery-z)", paramErrorOf(t, w.Code, w.Body).Fields["management_cluster"])
+}
+
+// A value is converted to its declared type and checked as converted; the
+// converted value is what the render gets.
+func TestOrderProfileCoerce(t *testing.T) {
+	s, iss, got := newProfileOrderServer(t, nil)
+	next := append(profiledTemplates(), conditionedTemplate())
+	next[3].Spec.Parameters = append(next[3].Spec.Parameters,
+		claimtemplate.Parameter{Name: "runner_count", Type: "string", Default: "1"},
+		claimtemplate.Parameter{Name: "access_modes", Type: "array"},
+		claimtemplate.Parameter{Name: "toolchain", Type: "boolean"},
+	)
+	s.UpdateTemplates(next)
+	dev := token(t, iss, "backstage-developer")
+
+	w := apiOrder(s, vm2Order, orderJSON(map[string]interface{}{"name": "web", "runner_count": 2, "access_modes": "[ReadWriteOnce]", "toolchain": true}), "Authorization", dev)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Equal(t, "2", (*got)["runner_count"])
+	assert.Equal(t, []string{"ReadWriteOnce"}, (*got)["access_modes"])
+	assert.Equal(t, "true", (*got)["toolchain"])
+
+	w = apiOrder(s, vm2Order, orderJSON(map[string]interface{}{"name": "web", "access_modes": "[a,"}), "Authorization", dev)
+	assert.Equal(t, "must be a list of strings", paramErrorOf(t, w.Code, w.Body).Fields["access_modes"])
 }

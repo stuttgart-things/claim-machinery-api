@@ -3,6 +3,7 @@ package auth
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -97,6 +98,13 @@ func (c Config) Groups(id Identity) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// IsServiceCaller reports whether the identity is a configured order
+// service: a verified token whose subject is in ServiceCallers. A forwarded
+// user never is.
+func (c Config) IsServiceCaller(id Identity) bool {
+	return id.Source == "token" && id.Subject != "" && slices.Contains(c.ServiceCallers, id.Subject)
 }
 
 // IsAdmin reports whether the identity has one of the admin roles.

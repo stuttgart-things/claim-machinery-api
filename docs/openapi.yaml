@@ -161,18 +161,19 @@ paths:
 
         With order auth the check is against the caller's role profile
         (#154): a value the template allows but the profile does not answers
-        400 with "not allowed for your role (allowed: ...)" or "is fixed to X
-        for your role" in fields and the profile that applied in profile; a
-        fixed or hidden field left out or sent empty gets its value. A
-        non-admin may send only the template's parameters plus order_id,
-        management_cluster, requested_by, source_path and environment_config
-        (set by an order service); any other is "not a parameter of this
-        template". A non-admin's values are first checked against their
-        declared type (string; boolean or "true"/"false"; integer or a digit
-        string; number or a numeric string; array and multiselect a list of
-        strings); a wrong type is the only message for that field. Admins
-        get the full template; without order auth nothing changes. POST
-        .../order-pr and the web UI check the same.
+        400 with "not allowed for your role (allowed: ...)" in fields and the
+        profile that applied in profile; a non-admin's value for a field the
+        profile fixes or hides is ignored and replaced. A non-admin's values
+        are first converted to their declared type (a number becomes text in
+        a string field, a flow list "[a, b]" or a single value becomes a
+        list) and checked as converted, which is what KCL gets; what does
+        not convert is the only message for that field. A non-admin may send
+        only the template's parameters ("not a parameter of this template");
+        only token subjects in AUTH_SERVICE_CALLERS may add order_id,
+        management_cluster, requested_by, source_path and
+        environment_config to a template that does not declare them.
+        Admins get the full template; without order auth nothing changes.
+        POST .../order-pr and the web UI check the same.
       security:
         - {}
         - bearerAuth: []
@@ -217,7 +218,7 @@ paths:
                 invalidParameters:
                   value: {"error": "invalid parameters", "fields": {"size": "use_case dev allows large or xlarge, got small"}}
                 outsideProfile:
-                  value: {"error": "invalid parameters", "fields": {"size": "not allowed for your role (allowed: small, medium)", "cpu": "not a parameter of this template"}, "profile": {"match": "profile", "index": 0, "roles": ["backstage-developer"]}}
+                  value: {"error": "invalid parameters", "fields": {"size": "not allowed for your role (allowed: small, medium)", "cpu": "not a parameter of this template", "access_modes": "must be a list of strings"}, "profile": {"match": "profile", "index": 0, "roles": ["backstage-developer"]}}
                 kclAssert:
                   value: {"error": "use_case dev needs size large or xlarge, got small"}
         '404':
