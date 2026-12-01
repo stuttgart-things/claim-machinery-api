@@ -74,10 +74,11 @@ func CheckCaller(eff *ClaimTemplate, input map[string]interface{}, c CallerCheck
 		profileStrings(eff, c.Base, input, fields)
 	}
 	if c.StrictTypes {
+		active, _ := ActiveParams(eff, input)
 		for _, p := range eff.Spec.Parameters {
 			v, sent := input[p.Name]
-			if !sent || isEmpty(v) {
-				continue // the default or the required check decides
+			if !sent || isEmpty(v) || !active[p.Name] {
+				continue // the default or the required check decides; an inactive value is dropped
 			}
 			if msg := TypeError(p, v); msg != "" {
 				fields[p.Name] = msg
@@ -100,8 +101,39 @@ func CheckCaller(eff *ClaimTemplate, input map[string]interface{}, c CallerCheck
 	}
 	if c.Base != nil {
 		profileDefaults(eff, c.Base, out)
+		if c.StrictTypes {
+			clearEmpty(eff, c.Base, out)
+		}
 	}
 	return out, nil
+}
+
+// clearEmpty: an empty value ("", null, []) for a parameter the profile
+// limits takes the effective default, or is left out. Kept, the merge would
+// pass it on and the KCL module would use its own fallback, which the
+// profile does not limit.
+func clearEmpty(eff, base *ClaimTemplate, out map[string]interface{}) {
+	for _, p := range eff.Spec.Parameters {
+		v, sent := out[p.Name]
+		if !sent || !isEmpty(v) {
+			continue
+		}
+		bp, ok := base.Param(p.Name)
+		if !ok || !limited(p, bp) {
+			continue
+		}
+		if p.Default != nil {
+			out[p.Name] = p.Default
+		} else {
+			delete(out, p.Name)
+		}
+	}
+}
+
+// limited: the profile changes p (enum, default, fixed, pattern, lengths).
+func limited(p, bp Parameter) bool {
+	return !slices.Equal(p.Enum, bp.Enum) || p.Fixed || narrowsText(p, bp) ||
+		fmt.Sprint(p.Default) != fmt.Sprint(bp.Default)
 }
 
 // profileDefaults puts the profile's default into out for every active
@@ -165,8 +197,9 @@ func roleMessages(eff, base *ClaimTemplate, input map[string]interface{}, fields
 	if len(fields) == 0 {
 		return
 	}
+	// Both checks see the caller's effective values: a profile default of a
+	// controlling parameter (use_case) holds for the template's rule too.
 	_, effValues := ActiveParams(eff, input)
-	_, baseValues := ActiveParams(base, input)
 	for _, p := range eff.Spec.Parameters {
 		if _, bad := fields[p.Name]; !bad {
 			continue
@@ -179,7 +212,7 @@ func roleMessages(eff, base *ClaimTemplate, input map[string]interface{}, fields
 		if !ok {
 			continue
 		}
-		if msg := CheckValue(bp, v, baseValues); msg != "" {
+		if msg := CheckValue(bp, v, effValues); msg != "" {
 			fields[p.Name] = msg // the full template refuses it too: its message
 			continue
 		}
@@ -193,7 +226,7 @@ func roleMessage(p, bp Parameter, values map[string]interface{}) string {
 	if p.Fixed {
 		return fmt.Sprintf("is fixed to %v for your role", p.Default)
 	}
-	if allowed := p.AllowedValues(values); allowed != nil {
+	if allowed := p.AllowedValues(values); allowed != nil && !slices.Equal(p.Enum, bp.Enum) {
 		return fmt.Sprintf("%s (allowed: %s)", msgNotForRole, strings.Join(allowed, ", "))
 	}
 	var rules []string

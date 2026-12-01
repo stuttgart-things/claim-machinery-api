@@ -488,11 +488,17 @@ func formParams(tmpl, base *claimtemplate.ClaimTemplate, form map[string][]strin
 		if v == randomValue && p.AllowRandom && len(allowed) > 0 {
 			v = allowed[rand.IntN(len(allowed))]
 		}
-		if msg := claimtemplate.CheckValue(baseParam(base, p), v, effective); msg != "" {
+		var value interface{} = v
+		if p.Type == "array" {
+			// a list field that is not a multiselect is shown as a
+			// comma-separated text (uiTemplate); it goes out as a list
+			value = splitList(v)
+		}
+		if msg := claimtemplate.CheckValue(baseParam(base, p), value, effective); msg != "" {
 			problems = append(problems, label(p)+" "+msg)
 			continue
 		}
-		params[p.Name] = v
+		params[p.Name] = value
 	}
 	if len(problems) > 0 {
 		return nil, fmt.Errorf("%s", strings.Join(problems, "; "))
@@ -523,4 +529,15 @@ func baseParam(base *claimtemplate.ClaimTemplate, p claimtemplate.Parameter) cla
 		return bp
 	}
 	return p
+}
+
+// splitList is a comma-separated form value as a list, without empty items.
+func splitList(v string) []string {
+	var out []string
+	for _, it := range strings.Split(v, ",") {
+		if it = strings.TrimSpace(it); it != "" {
+			out = append(out, it)
+		}
+	}
+	return out
 }

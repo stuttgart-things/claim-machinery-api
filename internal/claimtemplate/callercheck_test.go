@@ -62,7 +62,7 @@ func TestCheckLimitFixedMultiselect(t *testing.T) {
 	got := checkLimit(p, ParameterLimit{Fixed: "a"})
 	found := false
 	for _, g := range got {
-		found = found || strings.Contains(g, "multiselect")
+		found = found || strings.Contains(g, "list parameter")
 	}
 	if !found {
 		t.Fatalf("checkLimit = %v, want the multiselect refusal", got)
@@ -135,3 +135,56 @@ func TestCheckCallerStrictTypes(t *testing.T) {
 }
 
 func intp(i int) *int { return &i }
+
+// An empty value for a parameter the profile limits takes the effective
+// default or is left out: the KCL module's own fallback is not limited.
+func TestCheckCallerEmptyLimited(t *testing.T) {
+	base := &ClaimTemplate{Spec: ClaimTemplateSpec{Parameters: []Parameter{
+		{Name: "size", Type: "string", Enum: []string{"small", "large"}},
+		{Name: "zone", Type: "string", Default: "z1", Enum: []string{"z1", "z2"}},
+		{Name: "note", Type: "string"},
+	}}}
+	eff := base.Effective(&RoleProfile{Roles: []string{"dev"}, Parameters: map[string]ParameterLimit{
+		"size": {Enum: []string{"small"}}, "zone": {Enum: []string{"z1"}},
+	}})
+	out, err := CheckCaller(eff, map[string]interface{}{"size": "", "zone": nil, "note": ""}, CallerCheck{Base: base, StrictTypes: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := out["size"]; ok {
+		t.Errorf("size = %v, want left out (no default)", out["size"])
+	}
+	if out["zone"] != "z1" {
+		t.Errorf("zone = %v, want the default z1", out["zone"])
+	}
+	if v, ok := out["note"]; !ok || v != "" {
+		t.Errorf("note = %v, want kept (not limited)", v)
+	}
+}
+
+// The template's own rule is checked with the caller's effective values: a
+// profile default of the controlling parameter holds there too.
+func TestCheckCallerBaseContext(t *testing.T) {
+	base := &ClaimTemplate{Spec: ClaimTemplateSpec{Parameters: []Parameter{
+		{Name: "use_case", Type: "string", Default: "prod", Enum: []string{"prod", "dev"}},
+		{Name: "size", Type: "string", Enum: []string{"small", "medium", "large"},
+			EnumWhen: map[string]map[string][]string{"use_case": {"prod": {"large"}}}},
+	}}}
+	eff := base.Effective(&RoleProfile{Roles: []string{"dev"}, Parameters: map[string]ParameterLimit{
+		"use_case": {Default: "dev"}, "size": {Enum: []string{"small"}},
+	}})
+	_, err := CheckCaller(eff, map[string]interface{}{"size": "medium"}, CallerCheck{Base: base})
+	verr, ok := err.(*ValidationError)
+	if !ok || verr.Fields["size"] != "not allowed for your role (allowed: small)" {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// default on a valueFrom parameter would be overridden by the function.
+func TestCheckLimitDefaultValueFrom(t *testing.T) {
+	p := Parameter{Name: "net", Type: "string", ValueFrom: &ValueFromSpec{Function: "ip"}}
+	got := checkLimit(p, ParameterLimit{Default: "x"})
+	if len(got) == 0 || !strings.Contains(got[0], "default does not apply") {
+		t.Fatalf("checkLimit = %v", got)
+	}
+}
