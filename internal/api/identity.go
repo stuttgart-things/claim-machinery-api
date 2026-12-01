@@ -18,6 +18,8 @@ type orderRefused struct {
 	msg    string
 	// fields, for invalid parameters (#135), name what is wrong per field.
 	fields claimtemplate.FieldErrors
+	// profile is the caller's role profile that decided the check (#154).
+	profile *ProfileView
 }
 
 func (e *orderRefused) Error() string { return e.msg }

@@ -163,6 +163,9 @@ of the KCL module is a 400 with only its message
 (`{"error":"use_case dev needs size large or xlarge, got small"}`); other
 render failures stay 500. See
 [Parameter Conditions](docs/claim-template-schema.md#parameter-conditions).
+With order auth, the check is against the caller's role profile, and a
+non-admin may send only the template's parameters (see
+[Checking an order against the profile](#checking-an-order-against-the-profile)).
 
 Every order sends the homerun notification. A caller that only wants to see
 the rendered claim (e.g. `claims render --stdout` / `--dry-run`) adds
@@ -424,8 +427,44 @@ narrows its `allowedOwners`. `GET
 /api/v1/whoami` lists the templates the caller may order with the same
 `profile` under `templates`. Without `AUTH_OIDC_ISSUER` nothing changes.
 
-_Status: the effective schema, the filtered list and whoami. The check of an
-order against the profile follows (#154)._
+#### Checking an order against the profile
+
+With `AUTH_OIDC_ISSUER` set, every order path checks the parameters against
+the caller's effective template: `POST .../order`, `POST .../order-pr` and the
+web UI's order and preview (the UI form is the effective one, too).
+
+- A value the template allows but the profile does not is a **400** per field
+  that says so: `"size": "not allowed for your role (allowed: small, medium)"`,
+  `"lab": "is fixed to labul-proxmox for your role"`. A value the template
+  itself refuses keeps the template's message. All fields come in one answer,
+  with the profile that applied:
+
+  ```json
+  {"error": "invalid parameters",
+   "fields": {"size": "not allowed for your role (allowed: small, medium)"},
+   "profile": {"match": "profile", "index": 0, "roles": ["backstage-developer"]}}
+  ```
+- A fixed or hidden field gets its value when it is left out or sent empty;
+  any other value is refused. A missing value takes the profile's default.
+- **Parameters the template does not declare** are refused for a non-admin
+  (`"cpu": "not a parameter of this template"`). Every parameter reaches the
+  KCL module as a `-D` option, and modules read their inputs with
+  `option(name)`, so an undeclared one would bypass the profile. Exempt are
+  the parameters an order service sets itself on every order: `order_id`,
+  `management_cluster`, `requested_by`, `source_path`,
+  `environment_config`. A template should declare every input of its module
+  a caller may set.
+- A template the caller may not order stays a **403**, before any field
+  check.
+- Admins (`AUTH_ADMIN_ROLES`) get the full template and may send any
+  parameter, as before. Without `AUTH_OIDC_ISSUER` nothing changes.
+- A profile `fixed` on a parameter a `valueFrom` function fills makes the
+  template invalid: the function would override the fixed value.
+
+A service that renders with its own token (an order service for orders it
+did not get a user token for) gets the profile of its own roles; with a
+`roles: ["*"]` catch-all it needs an admin role. A profile must not limit the
+parameters an order service sets.
 
 Clients can see what `owner` accepts (#147): with a bearer token,
 `GET /api/v1/claim-templates/{name}` sets `allowedOwners` (the login's ref,

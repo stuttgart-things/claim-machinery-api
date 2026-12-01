@@ -110,6 +110,11 @@ func checkLimit(p Parameter, l ParameterLimit) []string {
 	if p.Identity != "" && (l.Fixed != nil || l.Hidden) {
 		out = append(out, fmt.Sprintf("is bound to the login (identity: %s): fixed and hidden do not apply", p.Identity))
 	}
+	if l.Fixed != nil && p.ValueFrom != nil {
+		// the order's merge resolves valueFrom first and overrides any
+		// value, so the fixed one would be ignored silently
+		out = append(out, fmt.Sprintf("is filled by valueFrom (%s): fixed does not apply", p.ValueFrom.Function))
+	}
 	if l.Fixed != nil && (l.Hidden || len(l.Enum) > 0 || l.Default != nil) {
 		out = append(out, "fixed goes alone (it hides the field and allows one value)")
 	}

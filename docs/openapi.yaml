@@ -158,6 +158,17 @@ paths:
         answers 400 with {"error":"invalid parameters","fields":{...}}. A
         failing assert of the KCL module answers 400 with only its message;
         other render failures are 500.
+
+        With order auth the check is against the caller's role profile
+        (#154): a value the template allows but the profile does not answers
+        400 with "not allowed for your role (allowed: ...)" or "is fixed to X
+        for your role" in fields and the profile that applied in profile; a
+        fixed or hidden field left out or sent empty gets its value. A
+        non-admin may send only the template's parameters plus order_id,
+        management_cluster, requested_by, source_path and environment_config
+        (set by an order service); any other is "not a parameter of this
+        template". Admins get the full template; without order auth nothing
+        changes. POST .../order-pr and the web UI check the same.
       security:
         - {}
         - bearerAuth: []
@@ -201,6 +212,8 @@ paths:
               examples:
                 invalidParameters:
                   value: {"error": "invalid parameters", "fields": {"size": "use_case dev allows large or xlarge, got small"}}
+                outsideProfile:
+                  value: {"error": "invalid parameters", "fields": {"size": "not allowed for your role (allowed: small, medium)", "cpu": "not a parameter of this template"}, "profile": {"match": "profile", "index": 0, "roles": ["backstage-developer"]}}
                 kclAssert:
                   value: {"error": "use_case dev needs size large or xlarge, got small"}
         '404':
@@ -312,6 +325,10 @@ components:
           description: Parameter name -> what is wrong with its value (#135)
           additionalProperties:
             type: string
+        profile:
+          allOf:
+            - $ref: '#/components/schemas/ProfileView'
+          description: With order auth, the caller's role profile that decided the field check (#154)
     ClaimTemplate:
       type: object
       properties:

@@ -221,6 +221,11 @@ func (s *Server) uiTemplate(w http.ResponseWriter, r *http.Request) {
 		id = s.uiIdentity(r)
 		if id != nil {
 			data.Login, _ = id.UserRef()
+			// The form a logged-in caller gets is its effective template
+			// (#154): the profile's enums, fixed and hidden fields hidden.
+			tmpl = s.orderCallerFor(tmpl, id).eff
+			data.Template = tmpl
+			data.Conditions = uiConditions(tmpl)
 		}
 	}
 	for _, p := range tmpl.Spec.Parameters {
@@ -368,10 +373,17 @@ func (s *Server) uiRender(w http.ResponseWriter, r *http.Request) {
 		author = orderAuthor(author, id)
 		logOrder(tmpl.Metadata.Name, id, author)
 	}
-	params, err := formParams(tmpl, r.PostForm)
+	// The caller: the orderer, or for a preview the login if there is one.
+	// Its profile narrows the form's parameters and the check (#154).
+	caller := id
+	if caller == nil && !result.Ordered && s.auth != nil {
+		caller = s.uiIdentity(r)
+	}
+	oc := s.orderCallerFor(tmpl, caller)
+	params, err := formParams(oc.eff, oc.base, r.PostForm)
 	if err == nil && result.Ordered {
 		var refused *orderRefused
-		if params, refused = s.bindIdentity(tmpl, params, id); refused != nil {
+		if params, refused = s.bindIdentity(oc.eff, params, id); refused != nil {
 			result.ErrorTitle = "Order not allowed"
 			result.Error = refused.msg
 			if r.Header.Get("HX-Request") != "true" {
@@ -386,9 +398,9 @@ func (s *Server) uiRender(w http.ResponseWriter, r *http.Request) {
 	// it shows what will be ordered; one the order would refuse stays an
 	// unbound preview with the reason (#138).
 	if err == nil && !result.Ordered && s.auth != nil && hasIdentityParams(tmpl) {
-		if pid := s.uiIdentity(r); pid == nil {
+		if caller == nil {
 			result.Note = "Owner and requested-by are set from your login when you order."
-		} else if bound, refused := s.bindIdentity(tmpl, params, pid); refused != nil {
+		} else if bound, refused := s.bindIdentity(oc.eff, params, caller); refused != nil {
 			result.Note = "An order would be refused: " + refused.msg
 		} else {
 			params = bound
@@ -399,7 +411,7 @@ func (s *Server) uiRender(w http.ResponseWriter, r *http.Request) {
 		if n, ok := params["name"].(string); ok {
 			result.Subject = n
 		}
-		result.Rendered, err = s.order(tmpl, params, author, result.Ordered)
+		result.Rendered, err = s.order(oc, params, author, result.Ordered)
 	}
 	result.Notified = result.Ordered && err == nil && s.homerun.Enabled
 	if err != nil {
@@ -415,7 +427,12 @@ func (s *Server) uiRender(w http.ResponseWriter, r *http.Request) {
 // parameters are never taken from the form, nor are parameters whose
 // showWhen does not match (#135); enum checks use the values enumWhen
 // allows.
-func formParams(tmpl *claimtemplate.ClaimTemplate, form map[string][]string) (map[string]interface{}, error) {
+//
+// tmpl is the caller's effective template (#154): its hidden fields are not
+// taken and "Random" picks from its values. The values are checked against
+// base, the full template; the profile check of the order follows, so a
+// value the profile refuses gets the same message as through the API.
+func formParams(tmpl, base *claimtemplate.ClaimTemplate, form map[string][]string) (map[string]interface{}, error) {
 	// What the form says, for the conditions; hidden parameters keep their
 	// defaults (ActiveParams fills them in).
 	input := map[string]interface{}{}
@@ -452,7 +469,7 @@ func formParams(tmpl *claimtemplate.ClaimTemplate, form map[string][]string) (ma
 			}
 			if len(picked) > 0 {
 				params[p.Name] = picked
-				if msg := claimtemplate.CheckValue(p, picked, effective); msg != "" {
+				if msg := claimtemplate.CheckValue(baseParam(base, p), picked, effective); msg != "" {
 					problems = append(problems, label(p)+" "+msg)
 				}
 			}
@@ -471,7 +488,7 @@ func formParams(tmpl *claimtemplate.ClaimTemplate, form map[string][]string) (ma
 		if v == randomValue && p.AllowRandom && len(allowed) > 0 {
 			v = allowed[rand.IntN(len(allowed))]
 		}
-		if msg := claimtemplate.CheckValue(p, v, effective); msg != "" {
+		if msg := claimtemplate.CheckValue(baseParam(base, p), v, effective); msg != "" {
 			problems = append(problems, label(p)+" "+msg)
 			continue
 		}
@@ -497,4 +514,13 @@ func contains(list []string, v string) bool {
 		}
 	}
 	return false
+}
+
+// baseParam is p as the full template base declares it (p itself when base
+// does not have it).
+func baseParam(base *claimtemplate.ClaimTemplate, p claimtemplate.Parameter) claimtemplate.Parameter {
+	if bp, ok := base.Param(p.Name); ok {
+		return bp
+	}
+	return p
 }
