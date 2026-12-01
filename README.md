@@ -431,7 +431,8 @@ narrows its `allowedOwners`. `GET
 
 With `AUTH_OIDC_ISSUER` set, every order path checks the parameters against
 the caller's effective template: `POST .../order`, `POST .../order-pr` and the
-web UI's order and preview (the UI form is the effective one, too).
+web UI's order and preview (the UI form is the effective one, too). A preview
+without a login uses the full template; ordering needs the login.
 
 - A value the template allows but the profile does not is a **400** per field
   that says so: `"size": "not allowed for your role (allowed: small, medium)"`,
@@ -445,7 +446,16 @@ web UI's order and preview (the UI form is the effective one, too).
    "profile": {"match": "profile", "index": 0, "roles": ["backstage-developer"]}}
   ```
 - A fixed or hidden field gets its value when it is left out or sent empty;
-  any other value is refused. A missing value takes the profile's default.
+  any other value is refused. A missing value takes the profile's default
+  (order-pr hands it to the workflow with the other checked parameters).
+- **Types first:** a non-admin's every value is checked against its declared
+  type before anything else, a wrong type is a 400 per field and the only
+  message for it (no other type sidesteps a pattern or length): `string` a
+  string; `boolean` true/false (or the strings); `integer` a whole number,
+  also as a string of digits; `number` a number, also as a string;
+  `array` and any `multiselect` a **list** of strings (a single string is
+  refused). Strings for numbers and booleans stay valid because clients
+  such as the claims CLI (`-p key=value`) send every value as a string.
 - **Parameters the template does not declare** are refused for a non-admin
   (`"cpu": "not a parameter of this template"`). Every parameter reaches the
   KCL module as a `-D` option, and modules read their inputs with
@@ -453,7 +463,9 @@ web UI's order and preview (the UI form is the effective one, too).
   the parameters an order service sets itself on every order: `order_id`,
   `management_cluster`, `requested_by`, `source_path`,
   `environment_config`. A template should declare every input of its module
-  a caller may set.
+  a caller may set. The exemption holds for every caller, not only for
+  order services: a module should read these only where the template
+  declares them.
 - A template the caller may not order stays a **403**, before any field
   check.
 - Admins (`AUTH_ADMIN_ROLES`) get the full template and may send any

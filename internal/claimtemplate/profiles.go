@@ -110,6 +110,9 @@ func checkLimit(p Parameter, l ParameterLimit) []string {
 	if p.Identity != "" && (l.Fixed != nil || l.Hidden) {
 		out = append(out, fmt.Sprintf("is bound to the login (identity: %s): fixed and hidden do not apply", p.Identity))
 	}
+	if l.Fixed != nil && p.Multiselect {
+		out = append(out, "fixed does not apply to a multiselect parameter (use enum with one value)")
+	}
 	if l.Fixed != nil && p.ValueFrom != nil {
 		// the order's merge resolves valueFrom first and overrides any
 		// value, so the fixed one would be ignored silently

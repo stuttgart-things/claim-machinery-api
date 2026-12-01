@@ -55,3 +55,83 @@ func TestCheckCaller(t *testing.T) {
 		t.Fatalf("not strict: %v", err)
 	}
 }
+
+// fixed on a multiselect parameter is refused (a single value is no list).
+func TestCheckLimitFixedMultiselect(t *testing.T) {
+	p := Parameter{Name: "features", Type: "string", Multiselect: true, Enum: []string{"a", "b"}}
+	got := checkLimit(p, ParameterLimit{Fixed: "a"})
+	found := false
+	for _, g := range got {
+		found = found || strings.Contains(g, "multiselect")
+	}
+	if !found {
+		t.Fatalf("checkLimit = %v, want the multiselect refusal", got)
+	}
+}
+
+// TypeError per declared type: the value is strict, the encoding as a
+// string (the claims CLI's -p key=value) stays valid.
+func TestTypeError(t *testing.T) {
+	str := Parameter{Name: "s", Type: "string"}
+	boo := Parameter{Name: "b", Type: "boolean"}
+	num := Parameter{Name: "i", Type: "integer"}
+	flt := Parameter{Name: "n", Type: "number"}
+	arr := Parameter{Name: "a", Type: "array"}
+	msel := Parameter{Name: "m", Type: "string", Multiselect: true, Enum: []string{"x", "y"}}
+	cases := []struct {
+		p    Parameter
+		v    interface{}
+		want string
+	}{
+		{str, "web", ""},
+		{str, float64(12345), "must be a string"},
+		{str, []interface{}{"webserverxyz"}, "must be a string"},
+		{str, true, "must be a string"},
+		{boo, true, ""},
+		{boo, "false", ""},
+		{boo, "yes", "must be true or false"},
+		{boo, float64(1), "must be true or false"},
+		{num, float64(3), ""},
+		{num, "3", ""},
+		{num, "-2", ""},
+		{num, float64(2.5), "must be a whole number"},
+		{num, "3a", "must be a whole number"},
+		{num, []interface{}{"3"}, "must be a whole number"},
+		{flt, "2.5", ""},
+		{flt, float64(2.5), ""},
+		{flt, "x", "must be a number"},
+		{arr, []interface{}{"a", "b"}, ""},
+		{arr, []string{"a"}, ""},
+		{arr, "a", "must be a list of strings"},
+		{arr, []interface{}{"a", float64(1)}, "must be a list of strings"},
+		{msel, []interface{}{"x"}, ""},
+		{msel, "x", "must be a list of strings"},
+		{Parameter{Name: "u"}, float64(1), ""}, // no type: not checked
+	}
+	for _, c := range cases {
+		if got := TypeError(c.p, c.v); got != c.want {
+			t.Errorf("TypeError(%s %s, %#v) = %q, want %q", c.p.Type, c.p.Name, c.v, got, c.want)
+		}
+	}
+}
+
+// With StrictTypes a wrong type is the only message for the field: a list
+// cannot sidestep a profile's maxLength.
+func TestCheckCallerStrictTypes(t *testing.T) {
+	base := &ClaimTemplate{Spec: ClaimTemplateSpec{Parameters: []Parameter{
+		{Name: "name", Type: "string"},
+		{Name: "workers", Type: "integer"},
+	}}}
+	eff := base.Effective(&RoleProfile{Roles: []string{"dev"}, Parameters: map[string]ParameterLimit{"name": {MaxLength: intp(5)}}})
+	_, err := CheckCaller(eff, map[string]interface{}{"name": []interface{}{"webserverxyz"}, "workers": "two"},
+		CallerCheck{Base: base, StrictTypes: true})
+	verr, ok := err.(*ValidationError)
+	if !ok || verr.Fields["name"] != "must be a string" || verr.Fields["workers"] != "must be a whole number" {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := CheckCaller(eff, map[string]interface{}{"name": "web", "workers": "2", "empty": ""}, CallerCheck{Base: base, StrictTypes: true}); err != nil {
+		t.Fatalf("valid values: %v", err)
+	}
+}
+
+func intp(i int) *int { return &i }

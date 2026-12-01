@@ -107,7 +107,7 @@ func TestOrderProfileOutside(t *testing.T) {
 	// a value the template itself refuses keeps the template's message
 	w = apiOrder(s, vmOrder, orderJSON(map[string]interface{}{"name": "web", "size": "huge"}), "Authorization", dev)
 	resp = paramErrorOf(t, w.Code, w.Body)
-	assert.Equal(t, "must be one of small, medium, got huge", resp.Fields["size"])
+	assert.Equal(t, "must be one of small, medium, large, got huge", resp.Fields["size"])
 }
 
 // A fixed field: another value is refused; omitted or sent empty, the fixed
@@ -141,7 +141,16 @@ func TestOrderProfileHiddenAndLength(t *testing.T) {
 	assert.Equal(t, "z1", (*got)["zone"])
 
 	w = apiOrder(s, vm2Order, orderJSON(map[string]interface{}{"name": "webserver"}), "Authorization", dev)
-	assert.Equal(t, "not allowed for your role (at most 5 characters, matching ^[a-z]+$)", paramErrorOf(t, w.Code, w.Body).Fields["name"])
+	assert.Equal(t, "not allowed for your role (at most 5 characters)", paramErrorOf(t, w.Code, w.Body).Fields["name"])
+
+	// a value that is not a string cannot slip past the profile's length
+	for _, v := range []interface{}{[]string{"webserver"}, 12345, true} {
+		w = apiOrder(s, vm2Order, orderJSON(map[string]interface{}{"name": v}), "Authorization", dev)
+		assert.Equal(t, "must be a string", paramErrorOf(t, w.Code, w.Body).Fields["name"], "%#v", v)
+	}
+	// an admin is not type-checked (unchanged)
+	w = apiOrder(s, vm2Order, orderJSON(map[string]interface{}{"name": "web", "zone": "z1"}), "Authorization", token(t, iss, "backstage-platform"))
+	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
 
 	w = apiOrder(s, vm2Order, orderJSON(map[string]interface{}{"name": "WEB"}), "Authorization", dev)
 	assert.Equal(t, "does not match ^[a-z]+$", paramErrorOf(t, w.Code, w.Body).Fields["name"])
@@ -170,7 +179,7 @@ func TestOrderProfileEnumWhen(t *testing.T) {
 		return &resp
 	}
 	assert.Equal(t, "not allowed for your role (allowed: medium)", order("large").Fields["size"])
-	assert.Equal(t, "use_case dev allows only medium, got small", order("small").Fields["size"])
+	assert.Equal(t, "use_case dev allows medium or large, got small", order("small").Fields["size"], "the template's own rule")
 	assert.Nil(t, order("medium"))
 }
 
@@ -269,6 +278,31 @@ func TestOrderProfileOrderPR(t *testing.T) {
 	var params map[string]interface{}
 	require.NoError(t, json.Unmarshal([]byte(rec[0].Inputs["params"]), &params))
 	assert.Equal(t, "a", params["lab"])
+
+	// a profile default reaches the workflow, which renders with another
+	// login: the team profile's medium, not the template's small
+	w = apiOrder(s, path, orderJSON(map[string]interface{}{"name": "web"}), "Authorization", token(t, iss, "backstage-team-sre"))
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	rec = gh.Recorded()
+	require.Len(t, rec, 2)
+	params = nil
+	require.NoError(t, json.Unmarshal([]byte(rec[1].Inputs["params"]), &params))
+	assert.Equal(t, "medium", params["size"])
+}
+
+// A profile pattern applies in addition to the template's, with its own
+// message.
+func TestOrderProfilePattern(t *testing.T) {
+	s, iss, _ := newProfileOrderServer(t, nil)
+	next := append(profiledTemplates(), conditionedTemplate())
+	next[3].Spec.Profiles[0].Parameters["name"] = claimtemplate.ParameterLimit{Pattern: "^dev"}
+	require.Empty(t, next[3].CheckProfiles())
+	s.UpdateTemplates(next)
+	dev := token(t, iss, "backstage-developer")
+	w := apiOrder(s, vm2Order, orderJSON(map[string]interface{}{"name": "web"}), "Authorization", dev)
+	assert.Equal(t, "not allowed for your role (matching ^dev)", paramErrorOf(t, w.Code, w.Body).Fields["name"])
+	w = apiOrder(s, vm2Order, orderJSON(map[string]interface{}{"name": "devweb"}), "Authorization", dev)
+	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
 }
 
 // The web UI through sthings-portal: the form is the effective one, and an
@@ -292,6 +326,11 @@ func TestOrderProfileUI(t *testing.T) {
 	w = serve(s, http.MethodPost, "/ui/templates/vm/render", form, append(fwd, "HX-Request", "true")...)
 	require.False(t, strings.Contains(w.Body.String(), "not allowed"), w.Body.String())
 	assert.Equal(t, "a", (*got)["lab"])
+
+	// a preview with the login is checked the same way
+	preview := url.Values{"_action": {"preview"}, "name": {"web"}, "size": {"large"}}
+	w = serve(s, http.MethodPost, "/ui/templates/vm/render", preview, append(fwd, "HX-Request", "true")...)
+	assert.Contains(t, w.Body.String(), "not allowed for your role")
 
 	// an admin sees the full form
 	admin := []string{"X-Forwarded-User", "patrick@sthings.example", "X-Forwarded-Groups", "backstage-platform"}

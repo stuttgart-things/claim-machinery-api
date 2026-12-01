@@ -17,6 +17,9 @@ import (
 //     ones an order service sets itself (claimtemplate.ServiceParams);
 //     anything else would reach the KCL module as a -D option and bypass
 //     the profile;
+//   - a non-admin caller's values are checked against their declared type
+//     first (claimtemplate.TypeError), so no other type sidesteps a
+//     pattern or length;
 //   - the notification lists the order as the full template describes it.
 //
 // Admins (AUTH_ADMIN_ROLES) get the full template. Without order auth, or
@@ -47,6 +50,7 @@ func (s *Server) orderCallerFor(tmpl *claimtemplate.ClaimTemplate, id *auth.Iden
 	if !cfg.IsAdmin(*id) {
 		oc.check.RejectUnknown = true
 		oc.check.Allow = claimtemplate.ServiceParams
+		oc.check.StrictTypes = true
 	}
 	return oc
 }

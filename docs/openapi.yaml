@@ -167,8 +167,12 @@ paths:
         non-admin may send only the template's parameters plus order_id,
         management_cluster, requested_by, source_path and environment_config
         (set by an order service); any other is "not a parameter of this
-        template". Admins get the full template; without order auth nothing
-        changes. POST .../order-pr and the web UI check the same.
+        template". A non-admin's values are first checked against their
+        declared type (string; boolean or "true"/"false"; integer or a digit
+        string; number or a numeric string; array and multiselect a list of
+        strings); a wrong type is the only message for that field. Admins
+        get the full template; without order auth nothing changes. POST
+        .../order-pr and the web UI check the same.
       security:
         - {}
         - bearerAuth: []
@@ -253,7 +257,9 @@ paths:
         GITHUB_DISPATCH_WORKFLOW (default dispatch-order-claim.yaml) in
         GITHUB_DISPATCH_REPO (default stuttgart-things/stuttgart-things) on
         GITHUB_DISPATCH_REF (default main) with the inputs template, params
-        (the request's parameters as JSON), requested_by (the token's user,
+        (the checked parameters as JSON: with the caller's role profile
+        applied, fixed, hidden and profile defaults filled in, #154),
+        requested_by (the token's user,
         never taken from the body), reason and order_id. The workflow runs
         `claims render --layout source-path --create-pr`, which opens the
         pull request; merging it applies the order.
