@@ -1,3 +1,10 @@
+# [0.37.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.36.0...v0.37.0) (2026-12-01)
+
+
+### Features
+
+* **api:** orders are checked against the caller's role profile ([#154](https://github.com/stuttgart-things/claim-machinery-api/issues/154)) ([#162](https://github.com/stuttgart-things/claim-machinery-api/issues/162)) ([7183aa9](https://github.com/stuttgart-things/claim-machinery-api/commit/7183aa991a48c85c6f4da04ef2b9cb67c6cdc162))
+
 # [0.36.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.35.0...v0.36.0) (2026-11-30)
 
 
