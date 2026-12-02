@@ -35,6 +35,12 @@ func orderErrorResponse(err error, fallback int) (int, ParamErrorResponse) {
 	if errors.As(err, &aerr) {
 		return http.StatusBadRequest, ParamErrorResponse{Error: aerr.Message}
 	}
+	// A render that is not the template's spec.xr is the template's fault
+	// on every path (order, UI, order-pr): 500.
+	var xerr *claimtemplate.XRMismatchError
+	if errors.As(err, &xerr) {
+		return http.StatusInternalServerError, ParamErrorResponse{Error: xerr.Error()}
+	}
 	return fallback, ParamErrorResponse{Error: err.Error()}
 }
 

@@ -28,12 +28,16 @@ func LoadClaimTemplate(path string) (*ClaimTemplate, error) {
 		return nil, fmt.Errorf("template missing metadata.name in %s", path)
 	}
 
-	// A profile that widens the template (#154) makes it invalid: refused,
-	// in the log and in /health (Invalid).
-	if problems := tmpl.CheckProfiles(); len(problems) > 0 {
+	// A profile that widens the template (#154) or an incomplete spec.xr
+	// makes it invalid: refused, in the log and in /health (Invalid).
+	problems := tmpl.CheckProfiles()
+	if p := tmpl.CheckXR(); p != "" {
+		problems = append(problems, p)
+	}
+	if len(problems) > 0 {
 		why := strings.Join(problems, "; ")
 		recordInvalid(tmpl.Metadata.Name, why)
-		return nil, fmt.Errorf("template %s: invalid profiles: %s", tmpl.Metadata.Name, why)
+		return nil, fmt.Errorf("template %s: invalid: %s", tmpl.Metadata.Name, why)
 	}
 	recordInvalid(tmpl.Metadata.Name, "")
 

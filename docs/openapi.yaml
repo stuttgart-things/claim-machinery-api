@@ -371,6 +371,16 @@ components:
               type: array
               items:
                 type: string
+            xr:
+              type: object
+              description: The XR every render of the template is (optional); a render with another apiVersion or kind is refused with 500 (order, order-pr, UI)
+              required: [apiVersion, kind]
+              properties:
+                apiVersion:
+                  type: string
+                  description: group/version
+                kind:
+                  type: string
             parameters:
               type: array
               items:
