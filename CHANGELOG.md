@@ -1,3 +1,10 @@
+# [0.43.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.42.0...v0.43.0) (2026-12-02)
+
+
+### Features
+
+* **profiles:** volumeclaim at claim-xplane-volumeclaim 0.1.6 (platform team only) ([#171](https://github.com/stuttgart-things/claim-machinery-api/issues/171)) ([c2c26d3](https://github.com/stuttgart-things/claim-machinery-api/commit/c2c26d357f81a16ea62b6303fc29aac9ef86e5cb))
+
 # [0.42.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.41.0...v0.42.0) (2026-12-02)
 
 
