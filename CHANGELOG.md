@@ -1,3 +1,10 @@
+# [0.40.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.39.0...v0.40.0) (2026-12-02)
+
+
+### Features
+
+* **templates:** optional spec.xr, the XR a template renders, checked on every render ([#166](https://github.com/stuttgart-things/claim-machinery-api/issues/166)) ([ebe875c](https://github.com/stuttgart-things/claim-machinery-api/commit/ebe875c30a1247c8400e0766bb70b696d31fe82a)), closes [#38](https://github.com/stuttgart-things/claim-machinery-api/issues/38)
+
 # [0.39.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.38.0...v0.39.0) (2026-12-02)
 
 
