@@ -14,4 +14,4 @@ templates:
   - https://raw.githubusercontent.com/stuttgart-things/kcl/xr-native-vm-0.5.2/crossplane/xr-native-vm/templates/native-vm-labda-vsphere.yaml
   - https://raw.githubusercontent.com/stuttgart-things/kcl/xr-native-vm-0.5.2/crossplane/xr-native-vm/templates/native-vm-labul-proxmox.yaml
   - https://raw.githubusercontent.com/stuttgart-things/kcl/claim-xplane-volumeclaim-0.1.5/crossplane/claim-xplane-volumeclaim/templates/volumeclaim-simple.yaml
-  - https://raw.githubusercontent.com/stuttgart-things/kcl/xr-minio-bucket-0.2.1/crossplane/xr-minio-bucket/templates/minio-bucket.yaml
+  - https://raw.githubusercontent.com/stuttgart-things/kcl/xr-minio-bucket-0.2.2/crossplane/xr-minio-bucket/templates/minio-bucket.yaml
