@@ -1,3 +1,10 @@
+# [0.41.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.40.0...v0.41.0) (2026-12-02)
+
+
+### Features
+
+* **profiles:** machinery templates with spec.xr (xr-native-vm 0.5.2, xr-minio-bucket 0.2.1, claim-xplane-volumeclaim 0.1.5) ([#168](https://github.com/stuttgart-things/claim-machinery-api/issues/168)) ([b4f4093](https://github.com/stuttgart-things/claim-machinery-api/commit/b4f40935b614f73d993786e67cda873305e821c1))
+
 # [0.40.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.39.0...v0.40.0) (2026-12-02)
 
 
