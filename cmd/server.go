@@ -67,6 +67,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 		{auth.EnvAdminRoles, "Roles that may order any template for any owner", "-"},
 		{auth.EnvRoleGroups, "Role -> Backstage group (role=group:default/x,...)", "Backstage defaults"},
 		{auth.EnvServiceCallers, "Token subjects of order services (may set service params)", "-"},
+		{auth.EnvTemplatesWithoutOrderRoles, "Who may order templates without orderRoles (any/admin)", auth.WithoutOrderRolesAny},
 		{dispatch.EnvAppID, "GitHub App ID for order as PR (with order auth)", "- (off)"},
 		{dispatch.EnvInstallationID, "GitHub App installation ID", "-"},
 		{dispatch.EnvPrivateKeyFile, "GitHub App private key (PEM file)", "-"},
@@ -214,8 +215,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	printSection("🔐 Order auth")
 	if authenticator == nil {
 		printKV("order", "⏸️  open (AUTH_OIDC_ISSUER not set)")
-		if authCfg.TrustForwardedUser || len(authCfg.OrderRoles) > 0 || authCfg.ListRequiresToken {
-			log.Printf("[auth] %s / %s / %s have no effect without %s", auth.EnvTrustForwardedUser, auth.EnvOrderRoles, auth.EnvListRequiresToken, auth.EnvIssuer)
+		if authCfg.TrustForwardedUser || len(authCfg.OrderRoles) > 0 || authCfg.ListRequiresToken || authCfg.WithoutOrderRolesAdminOnly() {
+			log.Printf("[auth] %s / %s / %s / %s have no effect without %s", auth.EnvTrustForwardedUser, auth.EnvOrderRoles, auth.EnvListRequiresToken, auth.EnvTemplatesWithoutOrderRoles, auth.EnvIssuer)
 		}
 	} else {
 		server.SetAuth(authenticator)
@@ -242,6 +243,12 @@ func runServer(cmd *cobra.Command, args []string) error {
 		} else {
 			printKV("ui order", "bearer token only")
 		}
+		if authCfg.WithoutOrderRolesAdminOnly() {
+			printKV("no orderRoles", "🔒 admins only ("+auth.EnvTemplatesWithoutOrderRoles+"=admin)")
+		} else {
+			printKV("no orderRoles", "any valid token ("+auth.EnvTemplatesWithoutOrderRoles+"=any)")
+		}
+		server.LogTemplatesWithoutOrderRoles()
 		// Discover early for the log; a failure is retried on the first order.
 		go func() {
 			if _, err := authenticator.Discover(); err != nil {
@@ -401,6 +408,7 @@ func retryProfileLoad(stopCh <-chan struct{}, server *api.Server, enableTemplate
 		server.UpdateTemplatesAndFunctions(templates, reg)
 		server.SetImportSources(sources)
 		server.SetProfilesPending(false)
+		server.LogTemplatesWithoutOrderRoles()
 		printSection(fmt.Sprintf("📦 Templates (%d loaded after %d retries)", len(templates), attempt))
 		printTemplateTable(server.TemplateSources())
 		return true
@@ -454,6 +462,7 @@ func watchProfilesForReload(stopCh <-chan struct{}, server *api.Server, profileP
 
 			server.UpdateTemplatesAndFunctions(templates, reg)
 			server.SetImportSources(sources)
+			server.LogTemplatesWithoutOrderRoles()
 
 			// Build new name set for diff
 			newNames := make([]string, 0, len(templates))

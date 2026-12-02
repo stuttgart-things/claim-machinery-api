@@ -113,9 +113,23 @@ func (c Config) IsAdmin(id Identity) bool {
 }
 
 // MayOrder reports whether the identity may order a template limited to
-// roles: no limit, one of them, or an admin.
+// roles: one of them, or an admin. A template without roles is open to
+// anyone, unless TemplatesWithoutOrderRoles is WithoutOrderRolesAdmin: then
+// only to admins (#170). List, detail, order and whoami all decide here.
 func (c Config) MayOrder(id Identity, roles []string) bool {
-	return len(roles) == 0 || intersects(id.Roles, roles) || c.IsAdmin(id)
+	if c.IsAdmin(id) {
+		return true
+	}
+	if len(roles) == 0 {
+		return !c.WithoutOrderRolesAdminOnly()
+	}
+	return intersects(id.Roles, roles)
+}
+
+// WithoutOrderRolesAdminOnly reports whether templates without orderRoles
+// are for admins only (AUTH_TEMPLATES_WITHOUT_ORDER_ROLES=admin).
+func (c Config) WithoutOrderRolesAdminOnly() bool {
+	return c.TemplatesWithoutOrderRoles == WithoutOrderRolesAdmin
 }
 
 // reservedGroup reports whether a team role's group would be one another

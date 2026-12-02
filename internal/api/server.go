@@ -316,6 +316,46 @@ func (s *Server) ProfilesPending() bool {
 	return s.profilesPending.Load()
 }
 
+// TemplatesWithoutOrderRoles returns the sorted names of the loaded
+// templates without spec.orderRoles (#170).
+func (s *Server) TemplatesWithoutOrderRoles() []string {
+	var out []string
+	for _, t := range s.sortedTemplates() {
+		if len(t.Spec.OrderRoles) == 0 {
+			out = append(out, t.Metadata.Name)
+		}
+	}
+	return out
+}
+
+// withoutOrderRolesMode is who may order a template without orderRoles,
+// for logs and /health: "admin" or "any"; "" while order auth is off.
+func (s *Server) withoutOrderRolesMode() string {
+	if s.auth == nil {
+		return ""
+	}
+	if s.auth.Config().WithoutOrderRolesAdminOnly() {
+		return auth.WithoutOrderRolesAdmin
+	}
+	return auth.WithoutOrderRolesAny
+}
+
+// LogTemplatesWithoutOrderRoles logs the templates without orderRoles and
+// who may order them (#170), at start and after every reload. Nothing while
+// order auth is off or every template declares orderRoles.
+func (s *Server) LogTemplatesWithoutOrderRoles() {
+	mode := s.withoutOrderRolesMode()
+	names := s.TemplatesWithoutOrderRoles()
+	if mode == "" || len(names) == 0 {
+		return
+	}
+	who := "any valid token"
+	if mode == auth.WithoutOrderRolesAdmin {
+		who = "admins only"
+	}
+	log.Printf("[auth] templates without orderRoles (%s, %s=%s): %s", who, auth.EnvTemplatesWithoutOrderRoles, mode, strings.Join(names, ", "))
+}
+
 func (s *Server) profilesState() string {
 	if s.ProfilesPending() {
 		return "pending"
@@ -334,6 +374,17 @@ func (s *Server) healthCheck(w http.ResponseWriter, r *http.Request) {
 	// healthy (the others serve), but visible
 	if inv := claimtemplate.Invalid(); len(inv) > 0 {
 		body["invalidTemplates"] = inv
+	}
+	// templates without orderRoles and who may order them (#170), so the
+	// effect of AUTH_TEMPLATES_WITHOUT_ORDER_ROLES can be checked before and
+	// after switching; the mode is shown even when every template declares
+	// orderRoles
+	if mode := s.withoutOrderRolesMode(); mode != "" {
+		names := s.TemplatesWithoutOrderRoles()
+		if names == nil {
+			names = []string{}
+		}
+		body["templatesWithoutOrderRoles"] = map[string]interface{}{"mode": mode, "templates": names}
 	}
 	_ = json.NewEncoder(w).Encode(body)
 }

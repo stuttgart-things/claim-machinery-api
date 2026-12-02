@@ -93,6 +93,7 @@ Responses use Kubernetes-style format with `apiVersion: api.claim-machinery.io/v
 | `AUTH_OIDC_CA_FILE` | PEM bundle trusted for the issuer | - |
 | `AUTH_ORDER_ROLES` | Roles allowed to order (comma list); empty = any valid token | - |
 | `AUTH_ROLES_CLAIM` | Claim holding the roles | `urn:zitadel:iam:org:project:roles` |
+| `AUTH_TEMPLATES_WITHOUT_ORDER_ROLES` | Who may order a template without `orderRoles`: `any` or `admin` (fail closed), decided in `auth.Config.MayOrder` (#170) | `any` |
 | `AUTH_TRUST_FORWARDED_USER` | UI order accepts sthings-portal's `X-Forwarded-User`/`X-Forwarded-Groups` (never the API) | `false` |
 | `GITHUB_DISPATCH_APP_ID` / `_INSTALLATION_ID` / `_PRIVATE_KEY_FILE` | GitHub App for order as PR; all three, plus `AUTH_OIDC_ISSUER`, turn it on | - (off) |
 | `GITHUB_DISPATCH_REPO` / `_WORKFLOW` / `_REF` / `_API_URL` | Where the order workflow runs | `stuttgart-things/stuttgart-things`, `dispatch-order-claim.yaml`, `main`, `https://api.github.com` |

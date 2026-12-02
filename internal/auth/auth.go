@@ -46,6 +46,19 @@ const (
 	EnvRoleGroups         = "AUTH_ROLE_GROUPS"
 	EnvListRequiresToken  = "AUTH_LIST_REQUIRES_TOKEN"
 	EnvServiceCallers     = "AUTH_SERVICE_CALLERS"
+	// EnvTemplatesWithoutOrderRoles decides who may order a template without
+	// spec.orderRoles (#170): WithoutOrderRolesAny or WithoutOrderRolesAdmin.
+	EnvTemplatesWithoutOrderRoles = "AUTH_TEMPLATES_WITHOUT_ORDER_ROLES"
+)
+
+// Values of AUTH_TEMPLATES_WITHOUT_ORDER_ROLES (#170).
+const (
+	// WithoutOrderRolesAny (default): any caller with a valid token (and
+	// one of AUTH_ORDER_ROLES) may order a template without orderRoles.
+	WithoutOrderRolesAny = "any"
+	// WithoutOrderRolesAdmin: only admins (AUTH_ADMIN_ROLES) may order a
+	// template without orderRoles; a missing orderRoles fails closed.
+	WithoutOrderRolesAdmin = "admin"
 )
 
 // ZitadelRolesClaim is where ZITADEL puts a user's project roles (an object
@@ -112,6 +125,10 @@ type Config struct {
 	// service sets on every order (order_id, management_cluster, ...) to a
 	// template that does not declare them (#154).
 	ServiceCallers []string
+	// TemplatesWithoutOrderRoles (AUTH_TEMPLATES_WITHOUT_ORDER_ROLES) is who
+	// may order a template without spec.orderRoles: WithoutOrderRolesAny
+	// ("" means the same) or WithoutOrderRolesAdmin (#170). See MayOrder.
+	TemplatesWithoutOrderRoles string
 }
 
 // Enabled reports whether orders need authentication.
@@ -131,6 +148,10 @@ func LoadConfig() (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("%s: %w", EnvRoleGroups, err)
 	}
+	withoutOrderRoles, err := parseWithoutOrderRoles(os.Getenv(EnvTemplatesWithoutOrderRoles))
+	if err != nil {
+		return Config{}, fmt.Errorf("%s: %w", EnvTemplatesWithoutOrderRoles, err)
+	}
 	return Config{
 		AdminRoles:         SplitList(os.Getenv(EnvAdminRoles)),
 		RoleGroups:         roleGroups,
@@ -142,7 +163,21 @@ func LoadConfig() (Config, error) {
 		TrustForwardedUser: trust,
 		ListRequiresToken:  listRequiresToken,
 		ServiceCallers:     SplitList(os.Getenv(EnvServiceCallers)),
+
+		TemplatesWithoutOrderRoles: withoutOrderRoles,
 	}, nil
+}
+
+// parseWithoutOrderRoles reads AUTH_TEMPLATES_WITHOUT_ORDER_ROLES: empty is
+// WithoutOrderRolesAny, any other value than the two is an error.
+func parseWithoutOrderRoles(v string) (string, error) {
+	switch v = strings.ToLower(strings.TrimSpace(v)); v {
+	case "", WithoutOrderRolesAny:
+		return WithoutOrderRolesAny, nil
+	case WithoutOrderRolesAdmin:
+		return WithoutOrderRolesAdmin, nil
+	}
+	return "", fmt.Errorf("%q: want %s or %s", v, WithoutOrderRolesAny, WithoutOrderRolesAdmin)
 }
 
 func parseBool(v string) (bool, error) {

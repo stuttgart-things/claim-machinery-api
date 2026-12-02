@@ -300,6 +300,7 @@ the effective schema below).
 | `AUTH_ROLES_CLAIM` | Claim holding the roles (list, comma string, or object whose keys are the roles) | `urn:zitadel:iam:org:project:roles` (project-specific `urn:zitadel:iam:org:project:<id>:roles` is read too) |
 | `AUTH_TRUST_FORWARDED_USER` | `true`: the web UI's **Order** accepts the identity sthings-portal forwards (`X-Forwarded-User`, roles from `X-Forwarded-Groups`) | `false` |
 | `AUTH_ADMIN_ROLES` | Roles that may name any owner and order every template, whatever its `orderRoles` (comma list) | - |
+| `AUTH_TEMPLATES_WITHOUT_ORDER_ROLES` | Who may order a template without `orderRoles` (#170): `any` = every caller with a valid token (and one of `AUTH_ORDER_ROLES`), `admin` = only `AUTH_ADMIN_ROLES`. Another value stops the server at startup | `any` |
 | `AUTH_LIST_REQUIRES_TOKEN` | `true`: without a bearer token the template list is empty and the template detail answers 401 (#154). Off, callers without a token (e.g. Backstage fields behind a proxy without auth) read the full templates as before. A token that fails verification is refused (401) either way | `false` |
 | `AUTH_SERVICE_CALLERS` | Token subjects (`sub`, the machine user's ID; comma list) of order services such as machinery-order-service. Only they may send the parameters an order service sets on every order (`order_id`, `management_cluster`, `requested_by`, `source_path`, `environment_config`) to a template that does not declare them (#154) | - |
 | `AUTH_ROLE_GROUPS` | Role -> Backstage group for `identity: owner` (`role=group:default/x`, comma list); replaces the explicit defaults, the `backstage-team-` prefix stays | sthings-backstage's: `backstage-platform=group:default/platform-team,backstage-developer=group:default/guests` |
@@ -384,6 +385,21 @@ token, so Backstage shows the order under the right user and group:
   Backstage and never own an order
 - `AUTH_ADMIN_ROLES` (comma list, e.g. `backstage-platform`) may name any
   owner and order every template whatever its `orderRoles`
+
+**Templates without `orderRoles` (#170).** By default
+(`AUTH_TEMPLATES_WITHOUT_ORDER_ROLES=any`) a template without `orderRoles` is
+open to every authenticated caller, including one whose only role is a
+narrow unlock role, and with the full form. With `admin` it fails closed: only
+admins may order it. A non-admin then gets the same answer everywhere: the
+list leaves it out, the detail says `mayOrder: false`, an order (API or UI,
+bearer or forwarded identity) answers 403 `forbidden: missing role for this
+template`, and `whoami` does not list it. The startup and reload logs list
+these templates (`[auth] templates without orderRoles (...)`), and
+`GET /health` shows them as
+`templatesWithoutOrderRoles: {"mode": "any", "templates": [...]}` while order
+auth is on (with `"templates": []` once every template declares `orderRoles`),
+so the effect of switching can be checked before and after.
+Recommended: declare `orderRoles` on every template, then switch to `admin`.
 
 **Role profiles: reduced forms per role (#154).** A template can narrow its
 form for some roles. Profiles are checked top to bottom, the first naming one
