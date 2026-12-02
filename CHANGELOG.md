@@ -1,3 +1,10 @@
+# [0.39.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.38.0...v0.39.0) (2026-12-02)
+
+
+### Features
+
+* **profiles:** minio-bucket at xr-minio-bucket 0.2.0, staging cluster and order-bucket role profile ([#165](https://github.com/stuttgart-things/claim-machinery-api/issues/165)) ([20b5aa6](https://github.com/stuttgart-things/claim-machinery-api/commit/20b5aa6d5272adde95e230efdd586eef08825d86))
+
 # [0.38.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.37.0...v0.38.0) (2026-12-01)
 
 
