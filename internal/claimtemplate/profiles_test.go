@@ -151,7 +151,7 @@ func TestLoadRefusesWideningProfile(t *testing.T) {
 		}
 	}
 	write(one("size", ParameterLimit{Enum: []string{"small", "huge"}}))
-	if _, err := LoadClaimTemplate(path); err == nil || !strings.Contains(err.Error(), "invalid profiles") {
+	if _, err := LoadClaimTemplate(path); err == nil || !strings.Contains(err.Error(), "invalid: ") {
 		t.Fatalf("widening profile loaded: %v", err)
 	}
 	if why := Invalid()["profile-load-test"]; !strings.Contains(why, "enum value huge") {

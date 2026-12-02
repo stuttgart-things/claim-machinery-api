@@ -123,6 +123,32 @@ curl http://localhost:8080/api/v1/claim-templates/volumeclaim
 
 Returns the full `ClaimTemplate` object including all parameter definitions (type, enum, default, required, pattern, etc.).
 
+#### The XR a template renders (`spec.xr`, optional)
+
+A template may declare the XR every render of it is, so clients know the kind
+before they render (e.g. an order service that offers a template only on the
+management clusters that take that kind, or names the order file after it):
+
+```yaml
+spec:
+  type: xr-minio-bucket
+  xr:
+    apiVersion: storage.example.com/v1alpha1   # group/version
+    kind: MinioBucket
+```
+
+- Served as it is in the list, the detail and every caller's effective view.
+- Both fields or none: an incomplete `spec.xr` (or an `apiVersion` that is
+  not `group/version`) makes the template invalid; it is not loaded and shows
+  in `/health` (`invalidTemplates`).
+- Every render is checked against it: the render's XR is the first document
+  with the `stuttgart-things.com/source-path` annotation, else the first
+  object. Another apiVersion or kind is the template's fault: the order (API
+  and UI, also order-pr) answers 500 and nothing is handed out or notified;
+  the local `render` command exits with an error. A render with no object
+  at all (e.g. only a top-level `items:` list) is refused the same way. A KCL module's golden test
+  should check the same, so a mismatch is caught before a release.
+
 ### Render a Claim
 
 ```bash
@@ -446,8 +472,14 @@ without a login uses the full template; ordering needs the login.
    "fields": {"size": "not allowed for your role (allowed: small, medium)"},
    "profile": {"match": "profile", "index": 0, "roles": ["backstage-developer"]}}
   ```
-- A field the profile fixes or hides: a non-admin's value is ignored and
-  replaced by the fixed value or the default, not checked. A missing value
+- **Hidden fields, which rule wins:** a field the *profile* fixes or hides
+  (`fixed: true` in the effective view): a non-admin's value is ignored and
+  replaced by the fixed value or the default, not checked. A field only the
+  *template* hides (`hidden: true`, no profile limit) is hidden from forms
+  only: a value sent for it is kept and checked like any other, so a value
+  outside its enum, or outside an enum the profile sets on it, is a 400 for
+  that field, not replaced (an order service sets such fields itself, e.g.
+  `management_cluster`). A missing value
   takes the profile's default (order-pr hands it to the workflow with the
   other checked parameters); an empty value for a parameter the profile
   limits takes the default or is left out.
@@ -487,8 +519,12 @@ without a login uses the full template; ordering needs the login.
 
 A service that renders with its own token (an order service for orders it
 did not get a user token for) gets the profile of its own roles; with a
-`roles: ["*"]` catch-all it needs an admin role. A profile must not limit the
-parameters an order service sets.
+`roles: ["*"]` catch-all it needs an admin role. A profile limits the
+parameters an order service sets (`management_cluster`, …) only with `enum`
+or `fixed`/`hidden`: an order service reads exactly these from the effective
+view to offer a template only on the clusters the role may order on, and does
+not evaluate `pattern`, lengths or `enumWhen` on them; such a limit would
+make it offer clusters this API then refuses with 400.
 
 Clients can see what `owner` accepts (#147): with a bearer token,
 `GET /api/v1/claim-templates/{name}` sets `allowedOwners` (the login's ref,

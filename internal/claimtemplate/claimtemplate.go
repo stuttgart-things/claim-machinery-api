@@ -30,6 +30,12 @@ type ClaimTemplateSpec struct {
 	Parameters []Parameter      `yaml:"parameters" json:"parameters"`
 	Secrets    []SecretTemplate `yaml:"secrets,omitempty" json:"secrets,omitempty"`
 
+	// XR, when set, is the XR every render of the template is (xr.go):
+	// clients read the kind from it before they render. A render whose XR
+	// differs is refused (CheckRenderedXR); an incomplete spec.xr makes the
+	// template invalid (CheckXR).
+	XR *XRType `yaml:"xr,omitempty" json:"xr,omitempty"`
+
 	// OrderRoles, when set and order auth is on, are the roles of which the
 	// orderer needs one to order this template, in addition to the global
 	// AUTH_ORDER_ROLES; admins (AUTH_ADMIN_ROLES) always may (#122).

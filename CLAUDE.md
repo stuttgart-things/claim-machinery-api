@@ -48,7 +48,7 @@ internal/
   api/                   HTTP layer: Gorilla Mux router, handlers, middleware (CORS, logging, request ID, error recovery)
   app/                   Business logic: template loading, profile parsing, parameter merging, rendering orchestration
   render/                KCL execution engine (OCI-based via CLI, file-based via Go SDK)
-  claimtemplate/         Domain model: ClaimTemplate struct, YAML deserialization
+  claimtemplate/         Domain model: ClaimTemplate struct, YAML deserialization; spec.xr (xr.go: CheckXR at load, CheckRenderedXR after every render in Server.order)
   notify/                Homerun2 (omni-pitcher) notification sender
   dispatch/              Optional order as PR: GitHub App token + workflow_dispatch of the GitOps order workflow
   auth/                  Optional order auth: ZITADEL JWT via go-oidc, portal-forwarded identity for UI orders; authtest/ is a fake issuer for tests

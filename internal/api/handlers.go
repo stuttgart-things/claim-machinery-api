@@ -235,6 +235,12 @@ func (s *Server) order(oc orderCaller, userInput map[string]interface{}, author 
 		}
 		return "", err
 	}
+	// spec.xr is what clients take for the template's kind: a render that
+	// is something else is the template's fault, never handed out.
+	if err := tmpl.CheckRenderedXR(rendered); err != nil {
+		log.Printf("[order] %s: %v", tmpl.Metadata.Name, err)
+		return "", err
+	}
 	if !notify {
 		return rendered, nil
 	}

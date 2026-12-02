@@ -299,6 +299,11 @@ func runRender(cmd *cobra.Command, args []string) error {
 		fmt.Fprintf(os.Stderr, "\n❌ Rendering failed: %v\n", err)
 		os.Exit(1)
 	}
+	// spec.xr: the render must be the declared XR, as on the server
+	if err := tmpl.CheckRenderedXR(result); err != nil {
+		fmt.Fprintf(os.Stderr, "\n❌ %v\n", err)
+		os.Exit(1)
+	}
 
 	fmt.Println(successStyle.Render("\n✅ Rendered successfully!"))
 	fmt.Println(yamlStyle.Render(result))
