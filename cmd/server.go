@@ -151,13 +151,14 @@ func runServer(cmd *cobra.Command, args []string) error {
 			importSources[t.Metadata.Name] = templatesDir
 		}
 	} else {
-		final, mergedReg, sources, err2 := loadMergedTemplates(enableTemplatesDir, templatesDir, profilePath)
+		final, mergedReg, sources, missing, err2 := loadMergedTemplates(enableTemplatesDir, templatesDir, profilePath)
 		switch {
 		case err2 == nil:
 			importSources = sources
 			server, err = api.NewServerWithTemplates(final)
 			if err == nil {
 				server.SetFunctions(mergedReg)
+				server.SetMissingTemplates(missing)
 			}
 		case !anyRemote(profilePaths):
 			// Local profiles only: a failure is a config error, not a blip.
@@ -396,7 +397,7 @@ func retryProfileLoad(stopCh <-chan struct{}, server *api.Server, enableTemplate
 			return false
 		case <-time.After(backoff):
 		}
-		templates, reg, sources, err := loadMergedTemplates(enableTemplatesDir, templatesDir, profilePath)
+		templates, reg, sources, missing, err := loadMergedTemplates(enableTemplatesDir, templatesDir, profilePath)
 		if err != nil {
 			backoff *= 2
 			if backoff > maxBackoff {
@@ -407,6 +408,7 @@ func retryProfileLoad(stopCh <-chan struct{}, server *api.Server, enableTemplate
 		}
 		server.UpdateTemplatesAndFunctions(templates, reg)
 		server.SetImportSources(sources)
+		server.SetMissingTemplates(missing)
 		server.SetProfilesPending(false)
 		server.LogTemplatesWithoutOrderRoles()
 		printSection(fmt.Sprintf("📦 Templates (%d loaded after %d retries)", len(templates), attempt))
@@ -417,7 +419,10 @@ func retryProfileLoad(stopCh <-chan struct{}, server *api.Server, enableTemplate
 
 // watchProfilesForReload periodically checks all profiles for changes and
 // reloads templates into the running server when a change is detected.
-// Supports both local file paths and remote HTTP/HTTPS URLs.
+// Supports both local file paths and remote HTTP/HTTPS URLs. A template the
+// profiles name that could not be fetched (server.MissingTemplates) is
+// fetched again on every tick, even without a change (#167): the starting
+// hash may already cover a template that was never loaded.
 func watchProfilesForReload(stopCh <-chan struct{}, server *api.Server, profilePath string, enableTemplatesDir bool, templatesDir string, pollInterval time.Duration) {
 	paths := app.SplitProfilePaths(profilePath)
 
@@ -449,12 +454,17 @@ func watchProfilesForReload(stopCh <-chan struct{}, server *api.Server, profileP
 					changed = true
 				}
 			}
-			if !changed {
+			missingBefore := server.MissingTemplates()
+			if !changed && len(missingBefore) == 0 {
 				continue
 			}
-			log.Printf("[auto-reload] profile change detected, reloading...")
+			if changed {
+				log.Printf("[auto-reload] profile change detected, reloading...")
+			} else {
+				log.Printf("[auto-reload] %d template(s) not loaded yet, fetching again...", len(missingBefore))
+			}
 
-			templates, reg, sources, err := loadMergedTemplates(enableTemplatesDir, templatesDir, profilePath)
+			templates, reg, sources, missing, err := loadMergedTemplates(enableTemplatesDir, templatesDir, profilePath)
 			if err != nil {
 				log.Printf("[auto-reload] reload failed: %v (keeping previous)", err)
 				continue
@@ -462,7 +472,11 @@ func watchProfilesForReload(stopCh <-chan struct{}, server *api.Server, profileP
 
 			server.UpdateTemplatesAndFunctions(templates, reg)
 			server.SetImportSources(sources)
+			server.SetMissingTemplates(missing)
 			server.LogTemplatesWithoutOrderRoles()
+			for e, why := range missing {
+				log.Printf("[auto-reload] template %s still missing: %s", e, why)
+			}
 
 			// Build new name set for diff
 			newNames := make([]string, 0, len(templates))
@@ -512,25 +526,27 @@ func watchProfilesForReload(stopCh <-chan struct{}, server *api.Server, profileP
 }
 
 // loadMergedTemplates loads and merges templates from directory and multiple profiles,
-// replicating the startup merge logic. Also returns the function registry and import sources.
-func loadMergedTemplates(enableTemplatesDir bool, templatesDir, profilePath string) ([]*claimtemplate.ClaimTemplate, *functions.Registry, map[string]string, error) {
+// replicating the startup merge logic. Also returns the function registry, the
+// import sources and the profile template entries that could not be fetched
+// (entry => error).
+func loadMergedTemplates(enableTemplatesDir bool, templatesDir, profilePath string) ([]*claimtemplate.ClaimTemplate, *functions.Registry, map[string]string, map[string]string, error) {
 	var dirTemplates []*claimtemplate.ClaimTemplate
 	if enableTemplatesDir {
 		var err error
 		dirTemplates, err = app.LoadAllTemplates(templatesDir)
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("load templates from dir: %w", err)
+			return nil, nil, nil, nil, fmt.Errorf("load templates from dir: %w", err)
 		}
 	}
 
 	profileResults, err := app.LoadMultipleProfiles(profilePath)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("load templates from profiles: %w", err)
+		return nil, nil, nil, nil, fmt.Errorf("load templates from profiles: %w", err)
 	}
 
 	profileTemplates, mergedReg, profileSources, err := app.MergeProfileResults(profileResults)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("merge profiles: %w", err)
+		return nil, nil, nil, nil, fmt.Errorf("merge profiles: %w", err)
 	}
 
 	merged := make(map[string]*claimtemplate.ClaimTemplate)
@@ -550,7 +566,7 @@ func loadMergedTemplates(enableTemplatesDir bool, templatesDir, profilePath stri
 	for _, t := range merged {
 		result = append(result, t)
 	}
-	return result, mergedReg, importSources, nil
+	return result, mergedReg, importSources, app.MissingTemplates(profileResults), nil
 }
 
 // profileHash returns a SHA-256 hex digest over a profile and every template

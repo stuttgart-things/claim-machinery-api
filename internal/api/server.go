@@ -43,6 +43,9 @@ type Server struct {
 	// profilesPending is true while the configured profiles could not be
 	// loaded yet (e.g. network down at start); /ready answers 503 meanwhile.
 	profilesPending atomic.Bool
+	// missingTemplates are the template entries the profiles name that could
+	// not be fetched (entry => last error); /health shows them (#167).
+	missingTemplates map[string]string
 	// basePath is the prefix the UI answers under behind sthings-portal
 	// ("" or e.g. "/claims"), see ParseBasePath and SetBasePath.
 	basePath string
@@ -316,6 +319,29 @@ func (s *Server) ProfilesPending() bool {
 	return s.profilesPending.Load()
 }
 
+// SetMissingTemplates records the profile template entries that could not be
+// fetched (entry => last error); nil or empty clears them.
+func (s *Server) SetMissingTemplates(missing map[string]string) {
+	s.mu.Lock()
+	s.missingTemplates = missing
+	s.mu.Unlock()
+}
+
+// MissingTemplates returns a copy of the template entries that could not be
+// fetched (entry => last error).
+func (s *Server) MissingTemplates() map[string]string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if len(s.missingTemplates) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(s.missingTemplates))
+	for k, v := range s.missingTemplates {
+		out[k] = v
+	}
+	return out
+}
+
 // TemplatesWithoutOrderRoles returns the sorted names of the loaded
 // templates without spec.orderRoles (#170).
 func (s *Server) TemplatesWithoutOrderRoles() []string {
@@ -374,6 +400,11 @@ func (s *Server) healthCheck(w http.ResponseWriter, r *http.Request) {
 	// healthy (the others serve), but visible
 	if inv := claimtemplate.Invalid(); len(inv) > 0 {
 		body["invalidTemplates"] = inv
+	}
+	// templates a profile names that could not be fetched (#167): the
+	// reload keeps trying; /ready does not depend on them
+	if miss := s.MissingTemplates(); len(miss) > 0 {
+		body["missingTemplates"] = miss
 	}
 	// templates without orderRoles and who may order them (#170), so the
 	// effect of AUTH_TEMPLATES_WITHOUT_ORDER_ROLES can be checked before and

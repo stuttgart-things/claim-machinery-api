@@ -258,3 +258,31 @@ spec:
 	assert.Equal(t, "healthy", body.Status)
 	assert.Contains(t, body.InvalidTemplates["health-invalid-profile"], "enum value xxl is not allowed")
 }
+
+// TestHealthShowsMissingTemplates (#167): a template a profile names but
+// that could not be fetched shows up in /health with its error; /health and
+// /ready stay 200.
+func TestHealthShowsMissingTemplates(t *testing.T) {
+	server, err := NewServer(testdataDir(t))
+	require.NoError(t, err)
+	get := func(path string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		server.router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		return w
+	}
+	assert.NotContains(t, get("/health").Body.String(), "missingTemplates")
+
+	url := "https://example.invalid/t.yaml"
+	server.SetMissingTemplates(map[string]string{url: "unexpected status: 429 Too Many Requests (after 4 attempts)"})
+	w := get("/health")
+	assert.Equal(t, http.StatusOK, w.Code)
+	var body struct {
+		MissingTemplates map[string]string `json:"missingTemplates"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	assert.Contains(t, body.MissingTemplates[url], "429")
+	assert.Equal(t, http.StatusOK, get("/ready").Code)
+
+	server.SetMissingTemplates(nil)
+	assert.NotContains(t, get("/health").Body.String(), "missingTemplates")
+}

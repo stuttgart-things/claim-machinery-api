@@ -727,6 +727,8 @@ export GITHUB_DISPATCH_PRIVATE_KEY_FILE=/etc/github-app/private-key.pem
 
 > **Unreachable remote profile at startup:** if a profile URL cannot be fetched when the server starts (e.g. DNS not up yet after a CNI restart), the server does not exit. It starts with the templates directory only, retries the profiles in the background (backoff 2s up to 30s), and starts the auto-reload watcher once they are loaded. Meanwhile `GET /ready` answers `503` and `GET /health` stays `200` with `"profiles":"pending"`, so use `/health` for liveness and `/ready` for readiness. Local-only profile paths that fail to load still stop the server.
 
+> **Unreachable template URL:** a template URL in a profile that fails with a transient error (network error, `429`, `5xx`) is retried up to 4 times (backoff 1s, 2s, 4s) before it is skipped; a final status such as `404` is not retried. A skipped template, remote or local, is listed in `GET /health` under `missingTemplates` (entry → last error), and every auto-reload tick fetches it again, even when the profile did not change, until it loads. `/health` and `/ready` stay `200`: one broken URL does not take the instance out of service.
+
 <details>
 <summary><strong>Template Profile</strong></summary>
 

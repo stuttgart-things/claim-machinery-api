@@ -5,12 +5,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/stuttgart-things/claim-machinery-api/internal/api"
+	"github.com/stuttgart-things/claim-machinery-api/internal/app"
 )
 
 func writeFile(t *testing.T, path, content string) {
@@ -114,4 +116,55 @@ func TestRetryProfileLoadStops(t *testing.T) {
 
 	assert.False(t, ok)
 	assert.True(t, server.ProfilesPending())
+}
+
+// A template URL that answers 429 at start is missing, shows up in
+// MissingTemplates, and is loaded by the next reload tick although the
+// profile did not change (#167).
+func TestReloadCatchesUpOnMissingTemplate(t *testing.T) {
+	attempts, backoff := app.FetchAttempts, app.FetchBackoff
+	app.FetchAttempts, app.FetchBackoff = 1, time.Millisecond
+	t.Cleanup(func() { app.FetchAttempts, app.FetchBackoff = attempts, backoff })
+
+	var healthy atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !healthy.Load() {
+			http.Error(w, "slow down", http.StatusTooManyRequests)
+			return
+		}
+		_, _ = w.Write([]byte("apiVersion: v1\nkind: ClaimTemplate\nmetadata:\n  name: late\nspec:\n  type: test\n  source: oci://example/x\n"))
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	local := filepath.Join(dir, "local.yaml")
+	writeFile(t, local, "apiVersion: v1\nkind: ClaimTemplate\nmetadata:\n  name: early\nspec:\n  type: test\n  source: oci://example/x\n")
+	profile := filepath.Join(dir, "profile.yaml")
+	writeFile(t, profile, "templates:\n  - "+local+"\n  - "+srv.URL+"/late.yaml\n")
+
+	templates, reg, sources, missing, err := loadMergedTemplates(false, "", profile)
+	require.NoError(t, err)
+	server, err := api.NewServerWithTemplates(templates)
+	require.NoError(t, err)
+	server.SetFunctions(reg)
+	server.SetImportSources(sources)
+	server.SetMissingTemplates(missing)
+	require.Equal(t, []string{"early"}, server.TemplateNames())
+	require.Contains(t, server.MissingTemplates()[srv.URL+"/late.yaml"], "429")
+
+	// The URL answers from now on; the watcher's starting hash already
+	// covers it, so only the catch-up for missing templates loads it.
+	healthy.Store(true)
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		watchProfilesForReload(stop, server, profile, false, "", 10*time.Millisecond)
+		close(done)
+	}()
+	defer func() { close(stop); <-done }()
+
+	assert.Eventually(t, func() bool {
+		return len(server.TemplateNames()) == 2 && server.MissingTemplates() == nil
+	}, 2*time.Second, 10*time.Millisecond)
+	assert.Equal(t, []string{"early", "late"}, server.TemplateNames())
 }

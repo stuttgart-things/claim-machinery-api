@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -30,6 +31,9 @@ type ProfileResult struct {
 	Templates []*claimtemplate.ClaimTemplate
 	Sources   []string
 	Functions *functions.Registry
+	// Missing lists the template entries the profile names that could not be
+	// fetched (entry => last error), see MissingTemplates (#167).
+	Missing map[string]string
 }
 
 // LoadProfileWithFunctions loads templates and functions from a profile file.
@@ -40,7 +44,7 @@ func LoadProfileWithFunctions(profilePath string) (*ProfileResult, error) {
 	}
 
 	profileName := resolveProfileName(p, profilePath)
-	templates, sources := loadTemplateEntries(p)
+	templates, sources, missing := loadTemplateEntries(p)
 
 	// Tag every template with the profile name
 	for _, t := range templates {
@@ -52,7 +56,23 @@ func LoadProfileWithFunctions(profilePath string) (*ProfileResult, error) {
 		Templates: templates,
 		Sources:   sources,
 		Functions: functions.NewRegistry(p.Functions),
+		Missing:   missing,
 	}, nil
+}
+
+// MissingTemplates merges the Missing entries of several profile results
+// (entry => last error). It returns nil when every entry was fetched.
+func MissingTemplates(results []*ProfileResult) map[string]string {
+	var out map[string]string
+	for _, r := range results {
+		for e, why := range r.Missing {
+			if out == nil {
+				out = make(map[string]string)
+			}
+			out[e] = why
+		}
+	}
+	return out
 }
 
 // LoadMultipleProfiles loads templates and functions from multiple colon-separated profile paths.
@@ -218,7 +238,7 @@ func LoadTemplatesFromProfile(profilePath string) ([]*claimtemplate.ClaimTemplat
 		return nil, nil, err
 	}
 
-	templates, sources := loadTemplateEntries(p)
+	templates, sources, _ := loadTemplateEntries(p)
 	return templates, sources, nil
 }
 
@@ -274,33 +294,41 @@ func profileEntries(p *profileYAML) []string {
 	return entries
 }
 
-// loadTemplateEntries resolves template entries (local or remote) from a parsed profile.
-func loadTemplateEntries(p *profileYAML) ([]*claimtemplate.ClaimTemplate, []string) {
+// loadTemplateEntries resolves template entries (local or remote) from a parsed
+// profile. Entries that could not be fetched are skipped and returned in
+// missing (entry => error), so the server can show them and the reload can
+// fetch them again (#167).
+func loadTemplateEntries(p *profileYAML) ([]*claimtemplate.ClaimTemplate, []string, map[string]string) {
 	entries := profileEntries(p)
 
 	var (
 		out     []*claimtemplate.ClaimTemplate
 		sources []string
+		missing map[string]string
 	)
+	skip := func(e string, err error) {
+		if missing == nil {
+			missing = make(map[string]string)
+		}
+		missing[e] = err.Error()
+	}
 
 	for _, e := range entries {
 		localPath := e
 		if strings.HasPrefix(e, "http://") || strings.HasPrefix(e, "https://") {
-			// Validate URL via HEAD (fallback to GET), then download
-			if err := validateURL(e); err != nil {
-				log.Printf("⚠️  skip unreachable URL %s: %v", e, err)
-				continue
-			}
 			pth, err := downloadToTemp(e)
 			if err != nil {
-				log.Printf("⚠️  failed to download %s: %v (skipping)", e, err)
+				log.Printf("⚠️  skip unreachable URL %s: %v", e, err)
+				skip(e, err)
 				continue
 			}
+			defer func() { _ = os.Remove(pth) }()
 			localPath = pth
 		} else {
 			// Ensure local path exists
 			if _, err := os.Stat(localPath); err != nil {
 				log.Printf("⚠️  missing local template %s: %v (skipping)", localPath, err)
+				skip(e, err)
 				continue
 			}
 		}
@@ -314,33 +342,55 @@ func loadTemplateEntries(p *profileYAML) ([]*claimtemplate.ClaimTemplate, []stri
 		sources = append(sources, e)
 	}
 
-	return out, sources
+	return out, sources, missing
 }
 
-func validateURL(u string) error {
-	client := &http.Client{Timeout: 10 * time.Second}
-	// Try HEAD first
-	req, _ := http.NewRequest(http.MethodHead, u, nil)
-	resp, err := client.Do(req)
-	if err == nil && resp != nil {
-		defer func() { _ = resp.Body.Close() }()
-		if resp.StatusCode >= 200 && resp.StatusCode < 400 {
-			return nil
-		}
-	}
-	// Fallback to GET
-	resp, err = client.Get(u)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode < 200 || resp.StatusCode >= 400 {
-		return fmt.Errorf("unexpected status: %s", resp.Status)
-	}
-	return nil
+// Retries of a remote fetch that failed with a transient error (#167):
+// FetchAttempts tries in all, waiting FetchBackoff, then twice as long, ...
+// Variables so tests can shorten them.
+var (
+	FetchAttempts = 4
+	FetchBackoff  = time.Second
+)
+
+// statusError is a fetch answered with a status outside 2xx/3xx.
+type statusError struct {
+	status string
+	code   int
 }
 
+func (e *statusError) Error() string { return "unexpected status: " + e.status }
+
+// transient reports whether a fetch error may pass on its own: a network
+// error (timeout, DNS, refused), 429 or a 5xx. Other statuses (404, 403) are
+// final.
+func transient(err error) bool {
+	var se *statusError
+	if errors.As(err, &se) {
+		return se.code == http.StatusTooManyRequests || se.code >= 500
+	}
+	return true
+}
+
+// downloadToTemp fetches a URL into a temp file, retrying transient errors
+// with backoff.
 func downloadToTemp(u string) (string, error) {
+	backoff := FetchBackoff
+	for attempt := 1; ; attempt++ {
+		pth, err := downloadOnce(u)
+		if err == nil || !transient(err) || attempt >= FetchAttempts {
+			if err != nil && attempt > 1 {
+				err = fmt.Errorf("%w (after %d attempts)", err, attempt)
+			}
+			return pth, err
+		}
+		log.Printf("[profiles] fetch %s failed: %v (attempt %d/%d, retry in %s)", u, err, attempt, FetchAttempts, backoff)
+		time.Sleep(backoff)
+		backoff *= 2
+	}
+}
+
+func downloadOnce(u string) (string, error) {
 	client := &http.Client{Timeout: 30 * time.Second}
 	resp, err := client.Get(u)
 	if err != nil {
@@ -348,7 +398,7 @@ func downloadToTemp(u string) (string, error) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 400 {
-		return "", fmt.Errorf("download status: %s", resp.Status)
+		return "", &statusError{status: resp.Status, code: resp.StatusCode}
 	}
 
 	// Make a temp file with a stable extension if possible
@@ -359,6 +409,7 @@ func downloadToTemp(u string) (string, error) {
 	}
 	defer func() { _ = f.Close() }()
 	if _, err := io.Copy(f, resp.Body); err != nil {
+		_ = os.Remove(f.Name())
 		return "", err
 	}
 	return f.Name(), nil
