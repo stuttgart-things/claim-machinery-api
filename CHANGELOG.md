@@ -1,3 +1,10 @@
+# [0.42.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.41.0...v0.42.0) (2026-12-02)
+
+
+### Features
+
+* **profiles:** minio-bucket at xr-minio-bucket 0.2.2 (developers may order dev- buckets) ([#169](https://github.com/stuttgart-things/claim-machinery-api/issues/169)) ([656a984](https://github.com/stuttgart-things/claim-machinery-api/commit/656a98407609ee23f3c008e7da20e2c4a3b100be))
+
 # [0.41.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.40.0...v0.41.0) (2026-12-02)
 
 
