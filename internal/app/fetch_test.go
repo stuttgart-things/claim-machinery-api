@@ -216,6 +216,89 @@ func TestProfileLoaderBacksOffFinalErrors(t *testing.T) {
 	assert.Empty(t, l.Due())
 }
 
+// A final error (404) on a template loaded before removes it from the
+// catalog and lists it as missing with its next try; it is not kept as a
+// stale copy (a transient error keeps it, see
+// TestProfileLoaderKeepsLoadedTemplates).
+func TestProfileLoaderFinalErrorRemovesLoadedTemplate(t *testing.T) {
+	shortRetry(t, 4)
+	setVar(t, &FinalRetryBackoff, time.Minute)
+	body := simpleTemplate(t)
+	var gone atomic.Bool
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if gone.Load() {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(body)
+	}))
+	defer srv.Close()
+	entry := srv.URL + "/template.yaml"
+	profile := profileFor(t, entry)
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	l := NewProfileLoader()
+	l.now = func() time.Time { return now }
+
+	results, err := l.LoadMultipleProfiles(profile, true)
+	require.NoError(t, err)
+	require.Len(t, results[0].Templates, 1)
+
+	// the profile changed (full pass), the URL answers 404 now
+	gone.Store(true)
+	results, err = l.LoadMultipleProfiles(profile, true)
+	require.NoError(t, err)
+	assert.Empty(t, results[0].Templates)
+	assert.Contains(t, results[0].Missing[entry], "404")
+	assert.Contains(t, results[0].Missing[entry], "final error, next try after 2026-01-01T00:01:00Z")
+	assert.Equal(t, int32(2), calls.Load())
+
+	// a catch-up within the backoff does not fetch and does not bring the
+	// stale copy back
+	now = now.Add(30 * time.Second)
+	results, err = l.LoadMultipleProfiles(profile, false)
+	require.NoError(t, err)
+	assert.Empty(t, results[0].Templates)
+	assert.Contains(t, results[0].Missing[entry], "404")
+	assert.Equal(t, int32(2), calls.Load())
+}
+
+// Earlier transient failures do not lengthen the backoff of a final error:
+// the first final error always waits FinalRetryBackoff.
+func TestProfileLoaderFinalBackoffIgnoresTransientFailures(t *testing.T) {
+	shortRetry(t, 1)
+	setVar(t, &FinalRetryBackoff, time.Minute)
+	setVar(t, &FinalRetryBackoffMax, time.Hour)
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) <= 3 {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	entry := srv.URL + "/template.yaml"
+	profile := profileFor(t, entry)
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	l := NewProfileLoader()
+	l.now = func() time.Time { return now }
+
+	_, err := l.LoadMultipleProfiles(profile, true) // 503
+	require.NoError(t, err)
+	for i := 0; i < 3; i++ { // 503, 503, then 404
+		require.Equal(t, []string{entry}, l.Due(), "step %d", i)
+		_, err = l.LoadMultipleProfiles(profile, false)
+		require.NoError(t, err)
+	}
+	require.Equal(t, int32(4), calls.Load())
+	now = now.Add(time.Minute - time.Second)
+	assert.Empty(t, l.Due())
+	now = now.Add(time.Second)
+	assert.Equal(t, []string{entry}, l.Due())
+}
+
 func TestTransient(t *testing.T) {
 	// a refused connection: dial a port nobody listens on
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
