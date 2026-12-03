@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/stuttgart-things/claim-machinery-api/internal/render/rendertest"
 )
 
 func TestReplaceTripleQuotes(t *testing.T) {
@@ -216,6 +217,7 @@ func TestConvertToOptionStrings(t *testing.T) {
 }
 
 func TestRenderKCLFromOCI(t *testing.T) {
+	rendertest.RequireKCL(t)
 	tests := []struct {
 		name    string
 		oci     string
@@ -296,6 +298,7 @@ result = {
 }
 
 func TestRenderKCLFromOCIToFile(t *testing.T) {
+	rendertest.RequireKCL(t)
 	tmpDir := t.TempDir()
 	outputFile := tmpDir + "/oci_output.yaml"
 

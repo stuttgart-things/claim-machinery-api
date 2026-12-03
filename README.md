@@ -883,6 +883,8 @@ Notifications are sent asynchronously and never block the API response. On failu
 go test ./...
 ```
 
+Tests that render from an OCI source (`TestOrderClaim`, `TestRenderKCLFromOCI*`) need the `kcl` CLI on `PATH` and access to ghcr.io; without `kcl` they are skipped with that reason. CI runs all tests with `kcl` installed: `dagger call -m .dagger test --src . --progress plain`.
+
 </details>
 
 <details>

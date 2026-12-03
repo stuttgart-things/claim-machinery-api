@@ -190,7 +190,33 @@ func (m *Dagger) BuildAndTest(
 	return testResults, nil
 }
 
-// Test runs `go test` for the provided source directory
+// kclInstall installs the kcl CLI from its GitHub release into
+// /usr/local/bin, for the architecture of the container.
+const kclInstall = `set -e
+case "$(uname -m)" in
+  x86_64) arch=amd64 ;;
+  aarch64|arm64) arch=arm64 ;;
+  *) echo "unsupported architecture $(uname -m)" >&2; exit 1 ;;
+esac
+curl -fsSL "https://github.com/kcl-lang/cli/releases/download/v${KCL_VERSION}/kcl-v${KCL_VERSION}-linux-${arch}.tar.gz" | tar -xz -C /usr/local/bin kcl
+kcl --version`
+
+// testContainer is a Go container with the kcl CLI and the source, so the
+// tests that render from an OCI source run instead of being skipped (#164).
+func testContainer(src *dagger.Directory, goVersion, kclVersion string) *dagger.Container {
+	return dag.Container().
+		From("golang:"+goVersion+"-bookworm").
+		WithEnvVariable("KCL_VERSION", kclVersion).
+		WithExec([]string{"sh", "-c", kclInstall}).
+		WithMountedCache("/go/pkg/mod", dag.CacheVolume("claim-machinery-api-go-mod")).
+		WithMountedCache("/root/.cache/go-build", dag.CacheVolume("claim-machinery-api-go-build")).
+		WithDirectory("/src", src).
+		WithWorkdir("/src")
+}
+
+// Test runs `go test` for the provided source directory, with the kcl CLI
+// installed (the version of the runtime image), so the OCI render tests run
+// too. CI calls it on every PR (#164).
 func (m *Dagger) Test(
 	ctx context.Context,
 	src *dagger.Directory,
@@ -198,19 +224,23 @@ func (m *Dagger) Test(
 	// +optional
 	// +default="1.27.3"
 	goVersion string,
-	// Test arguments to pass to `go test`
+	// Test arguments to pass to `go test` (space separated)
 	// +optional
 	// +default="./..."
 	testArg string,
+	// kcl CLI version (keep in step with the runtime image in container.go)
+	// +optional
+	// +default="0.13.2"
+	kclVersion string,
 ) (string, error) {
-	return dag.Go().Test(
-		ctx,
-		src,
-		dagger.GoTestOpts{GoVersion: goVersion, TestArg: testArg},
-	)
+	args := append([]string{"go", "test"}, strings.Fields(testArg)...)
+	return testContainer(src, goVersion, kclVersion).
+		WithExec(args).
+		Stdout(ctx)
 }
 
-// TestReport runs `go test` and returns the output as a file for export
+// TestReport runs `go test` like Test and returns its output, also when the
+// tests fail, as a file for export
 func (m *Dagger) TestReport(
 	ctx context.Context,
 	src *dagger.Directory,
@@ -220,16 +250,12 @@ func (m *Dagger) TestReport(
 	// +optional
 	// +default="./..."
 	testArg string,
+	// +optional
+	// +default="0.13.2"
+	kclVersion string,
 ) (*dagger.File, error) {
-	out, err := dag.Go().Test(ctx, src, dagger.GoTestOpts{GoVersion: goVersion, TestArg: testArg})
-	// Normalize output to ensure non-empty content on error
-	if err != nil && out == "" {
-		out = err.Error()
-	}
-	// Guard: ensure trailing newline
-	if !strings.HasSuffix(out, "\n") {
-		out += "\n"
-	}
-	dir := dag.Directory().WithNewFile("/test-output.txt", out)
-	return dir.File("/test-output.txt"), nil
+	script := "go test " + testArg + ` > /test-output.txt 2>&1; echo "exit status: $?" >> /test-output.txt`
+	return testContainer(src, goVersion, kclVersion).
+		WithExec([]string{"sh", "-c", script}).
+		File("/test-output.txt"), nil
 }

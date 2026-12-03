@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stuttgart-things/claim-machinery-api/internal/claimtemplate"
+	"github.com/stuttgart-things/claim-machinery-api/internal/render/rendertest"
 )
 
 // testdataDir returns the absolute path to the shared claimtemplate testdata directory.
@@ -107,6 +108,8 @@ func TestGetTemplate_NotFound(t *testing.T) {
 }
 
 func TestOrderClaim(t *testing.T) {
+	// orders volumeclaim-simple, an OCI source: the kcl CLI and ghcr.io (#164)
+	rendertest.RequireKCL(t)
 	// Create server
 	server, err := NewServer(testdataDir(t))
 	require.NoError(t, err)
