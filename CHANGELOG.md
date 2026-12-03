@@ -1,3 +1,10 @@
+# [0.44.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.43.0...v0.44.0) (2026-12-03)
+
+
+### Features
+
+* **auth:** AUTH_TEMPLATES_WITHOUT_ORDER_ROLES=any|admin for templates without orderRoles ([#170](https://github.com/stuttgart-things/claim-machinery-api/issues/170)) ([#172](https://github.com/stuttgart-things/claim-machinery-api/issues/172)) ([91294df](https://github.com/stuttgart-things/claim-machinery-api/commit/91294dfaceb0fec2c72713d6a16d0b561f9b164d))
+
 # [0.43.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.42.0...v0.43.0) (2026-12-02)
 
 
