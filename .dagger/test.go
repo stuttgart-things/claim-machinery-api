@@ -191,14 +191,31 @@ func (m *Dagger) BuildAndTest(
 }
 
 // kclInstall installs the kcl CLI from its GitHub release into
-// /usr/local/bin, for the architecture of the container.
-const kclInstall = `set -e
+// /usr/local/bin, for the architecture of the container. It downloads the
+// archive and the release's checksum file (cli_<version>_checksums.txt),
+// checks the archive with sha256sum -c and only then extracts it. A missing
+// checksum entry or a mismatch fails the step.
+const kclInstall = `set -eu
 case "$(uname -m)" in
   x86_64) arch=amd64 ;;
   aarch64|arm64) arch=arm64 ;;
   *) echo "unsupported architecture $(uname -m)" >&2; exit 1 ;;
 esac
-curl -fsSL "https://github.com/kcl-lang/cli/releases/download/v${KCL_VERSION}/kcl-v${KCL_VERSION}-linux-${arch}.tar.gz" | tar -xz -C /usr/local/bin kcl
+base="https://github.com/kcl-lang/cli/releases/download/v${KCL_VERSION}"
+archive="kcl-v${KCL_VERSION}-linux-${arch}.tar.gz"
+tmp="$(mktemp -d)"
+cd "$tmp"
+curl -fsSL -o "$archive" "$base/$archive"
+curl -fsSL -o checksums.txt "$base/cli_${KCL_VERSION}_checksums.txt"
+awk -v f="$archive" '$2 == f' checksums.txt > "$archive.sha256"
+if [ ! -s "$archive.sha256" ]; then
+  echo "no sha256 for $archive in cli_${KCL_VERSION}_checksums.txt" >&2
+  exit 1
+fi
+sha256sum -c "$archive.sha256"
+tar -xzf "$archive" -C /usr/local/bin kcl
+cd /
+rm -rf "$tmp"
 kcl --version`
 
 // testContainer is a Go container with the kcl CLI and the source, so the

@@ -74,7 +74,7 @@ dagger call -m .dagger lint \
 ---
 
 ### `test`
-Run `go test` with configurable `goVersion`, `testArg` and `kclVersion` in a Go container with the kcl CLI installed (default `0.13.2`, the version of the runtime image), so the tests that render from an OCI source run too; without kcl they are skipped (`rendertest.RequireKCL`). CI runs it on every PR (`build-test.yaml`, #164). Returns the raw output as a string.
+Run `go test` with configurable `goVersion`, `testArg` and `kclVersion` in a Go container with the kcl CLI installed (default `0.13.2`, the version of the runtime image), so the tests that render from an OCI source run too; without kcl they are skipped (`rendertest.RequireKCL`). The kcl archive is downloaded from the kcl-lang/cli GitHub release and checked against that release's `cli_<version>_checksums.txt` with `sha256sum -c` before it is extracted; a missing entry or a mismatch fails the run. CI runs it on every PR (`build-test.yaml`, #164). Returns the raw output as a string.
 
 **Usage:**
 ```bash
