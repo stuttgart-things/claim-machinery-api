@@ -213,11 +213,13 @@ kcl run main.k \
   -D config.httpRouteParentRefName="whatever-gateway" \
   -D config.httpRouteParentRefNamespace="default" \
   -D config.httpRouteHostname="claim-api.whatever.sthings-vsphere.labul.sva.de" \
-  -D 'config.templateProfiles=["https://raw.githubusercontent.com/stuttgart-things/kcl/refs/heads/main/crossplane/claim-xplane-volumeclaim/templates/volumeclaim-simple.yaml","https://raw.githubusercontent.com/stuttgart-things/kcl/refs/heads/main/crossplane/claim-xplane-harborproject/templates/harborproject-simple.yaml"]' \
+  -D 'config.templateProfiles=["https://raw.githubusercontent.com/stuttgart-things/kcl/claim-xplane-volumeclaim-0.1.6/crossplane/claim-xplane-volumeclaim/templates/volumeclaim-simple.yaml"]' \
   -D 'config.extraEnvVars={"TEMPLATE_PROFILE_PATH": "/app/config/profile.yaml"}' \
   | yq '.manifests | (.[] | splitDoc)' - \
   | kubectl apply -f -
 ```
+
+Pin every template URL to a kcl module tag `<module>-<X.Y.Z>` (as above), never `refs/heads/main`: the auto-reload would otherwise put every kcl merge live within minutes (#153). `hack/check-profile-pins.py` checks the profiles and `tests/kcl-deploy-profile.yaml` in CI.
 
 ### Verify HTTPRoute
 
