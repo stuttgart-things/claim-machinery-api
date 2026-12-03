@@ -44,7 +44,11 @@ func (s *Server) bindIdentity(tmpl *claimtemplate.ClaimTemplate, params map[stri
 	name := tmpl.Metadata.Name
 
 	if !cfg.MayOrder(*id, tmpl.Spec.OrderRoles) {
-		log.Printf("[auth] order %s refused (403): %s has none of the template's roles %v", name, id.Name, tmpl.Spec.OrderRoles)
+		if len(tmpl.Spec.OrderRoles) == 0 {
+			log.Printf("[auth] order %s refused (403): %s is no admin, and the template has no orderRoles (%s=%s)", name, id.Name, auth.EnvTemplatesWithoutOrderRoles, auth.WithoutOrderRolesAdmin)
+		} else {
+			log.Printf("[auth] order %s refused (403): %s has none of the template's roles %v", name, id.Name, tmpl.Spec.OrderRoles)
+		}
 		return nil, &orderRefused{status: http.StatusForbidden, msg: "forbidden: missing role for this template"}
 	}
 

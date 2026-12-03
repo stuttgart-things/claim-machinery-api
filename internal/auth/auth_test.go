@@ -305,3 +305,34 @@ func TestNameCacheExpires(t *testing.T) {
 	assert.True(t, ok)
 	assert.LessOrEqual(t, len(a.names), maxCachedNames)
 }
+
+// AUTH_TEMPLATES_WITHOUT_ORDER_ROLES (#170): empty is any, any/admin in any
+// case, everything else fails at startup.
+func TestLoadConfigTemplatesWithoutOrderRoles(t *testing.T) {
+	for in, want := range map[string]string{"": WithoutOrderRolesAny, "any": WithoutOrderRolesAny, " Admin ": WithoutOrderRolesAdmin} {
+		t.Setenv(EnvTemplatesWithoutOrderRoles, in)
+		cfg, err := LoadConfig()
+		require.NoError(t, err, in)
+		assert.Equal(t, want, cfg.TemplatesWithoutOrderRoles, in)
+	}
+	t.Setenv(EnvTemplatesWithoutOrderRoles, "nobody")
+	_, err := LoadConfig()
+	assert.ErrorContains(t, err, EnvTemplatesWithoutOrderRoles)
+}
+
+func TestMayOrderWithoutOrderRoles(t *testing.T) {
+	dev := Identity{Name: "dev", Roles: []string{"backstage-developer"}}
+	unlock := Identity{Name: "svc", Roles: []string{"order-bucket"}}
+	admin := Identity{Name: "admin", Roles: []string{"backstage-platform"}}
+	for _, mode := range []string{"", WithoutOrderRolesAny, WithoutOrderRolesAdmin} {
+		c := Config{AdminRoles: []string{"backstage-platform"}, TemplatesWithoutOrderRoles: mode}
+		open := mode != WithoutOrderRolesAdmin
+		assert.Equal(t, open, c.MayOrder(dev, nil), mode)
+		assert.Equal(t, open, c.MayOrder(unlock, nil), mode)
+		assert.True(t, c.MayOrder(admin, nil), mode)
+		// templates with orderRoles are not affected
+		assert.True(t, c.MayOrder(dev, []string{"backstage-developer"}), mode)
+		assert.False(t, c.MayOrder(unlock, []string{"backstage-developer"}), mode)
+		assert.True(t, c.MayOrder(admin, []string{"backstage-developer"}), mode)
+	}
+}
