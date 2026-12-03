@@ -5,8 +5,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -195,4 +199,79 @@ func TestMergeProfileResults_DuplicateFunctionError(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "duplicate function")
 	require.Contains(t, err.Error(), "get-ip")
+}
+
+// shortRetry makes the remote fetch retry fast for a test (#167).
+func shortRetry(t *testing.T, attempts int) {
+	t.Helper()
+	a, b := FetchAttempts, FetchBackoff
+	FetchAttempts, FetchBackoff = attempts, time.Millisecond
+	t.Cleanup(func() { FetchAttempts, FetchBackoff = a, b })
+}
+
+// profileFor writes a local profile listing the given template entries.
+func profileFor(t *testing.T, entries ...string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "profile.yaml")
+	content := "templates:\n"
+	for _, e := range entries {
+		content += "  - " + e + "\n"
+	}
+	require.NoError(t, os.WriteFile(p, []byte(content), 0o600))
+	return p
+}
+
+// A template URL that answers 429 a few times is retried and loaded (#167).
+func TestProfileTemplateRetriedOnTransientStatus(t *testing.T) {
+	shortRetry(t, 4)
+	templateData, err := os.ReadFile("testdata/simple-template.yaml")
+	require.NoError(t, err)
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) <= 2 {
+			http.Error(w, "slow down", http.StatusTooManyRequests)
+			return
+		}
+		_, _ = w.Write(templateData)
+	}))
+	defer srv.Close()
+
+	res, err := LoadProfileWithFunctions(profileFor(t, srv.URL+"/template.yaml"))
+	require.NoError(t, err)
+	require.Len(t, res.Templates, 1)
+	assert.Empty(t, res.Missing)
+	assert.Equal(t, int32(3), calls.Load())
+}
+
+// A template URL that keeps failing is skipped and reported as missing with
+// its error; a final status (404) is not retried (#167).
+func TestProfileTemplateMissingReported(t *testing.T) {
+	shortRetry(t, 3)
+	var calls429, calls404 atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/busy.yaml", func(w http.ResponseWriter, r *http.Request) {
+		calls429.Add(1)
+		http.Error(w, "slow down", http.StatusTooManyRequests)
+	})
+	mux.HandleFunc("/gone.yaml", func(w http.ResponseWriter, r *http.Request) {
+		calls404.Add(1)
+		http.NotFound(w, r)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	local := filepath.Join(t.TempDir(), "absent.yaml")
+
+	res, err := LoadProfileWithFunctions(profileFor(t, srv.URL+"/busy.yaml", srv.URL+"/gone.yaml", local, "testdata/simple-template.yaml"))
+	require.NoError(t, err)
+	require.Len(t, res.Templates, 1)
+	assert.Equal(t, int32(3), calls429.Load())
+	assert.Equal(t, int32(1), calls404.Load())
+	require.Len(t, res.Missing, 3)
+	assert.Contains(t, res.Missing[srv.URL+"/busy.yaml"], "429")
+	assert.Contains(t, res.Missing[srv.URL+"/busy.yaml"], "after 3 attempts")
+	assert.Contains(t, res.Missing[srv.URL+"/gone.yaml"], "404")
+	assert.Contains(t, res.Missing, local)
+
+	assert.Equal(t, res.Missing, MissingTemplates([]*ProfileResult{res, {Name: "other"}}))
+	assert.Nil(t, MissingTemplates([]*ProfileResult{{Name: "other"}}))
 }

@@ -727,6 +727,15 @@ export GITHUB_DISPATCH_PRIVATE_KEY_FILE=/etc/github-app/private-key.pem
 
 > **Unreachable remote profile at startup:** if a profile URL cannot be fetched when the server starts (e.g. DNS not up yet after a CNI restart), the server does not exit. It starts with the templates directory only, retries the profiles in the background (backoff 2s up to 30s), and starts the auto-reload watcher once they are loaded. Meanwhile `GET /ready` answers `503` and `GET /health` stays `200` with `"profiles":"pending"`, so use `/health` for liveness and `/ready` for readiness. Local-only profile paths that fail to load still stop the server.
 
+> **Unreachable template URL:** a template URL in a profile that fails with a transient error (`429`, `5xx`, timeout, DNS error, refused or reset connection) gets 4 attempts (3 retries, waiting 1s, 2s, 4s); any other error, such as `404`, is final and not retried. All fetches of one load share a budget of 60s, so many unreachable URLs cannot hold up the start for minutes.
+>
+> - **Loaded once, kept on any error.** Template URLs are pinned, so a failing URL (rate limit, outage, deleted tag, misconfiguration, also `404`) does not mean the template changed. A template that was loaded once stays in the catalog with its last good content whatever the error (a `200` whose body does not parse as a template, e.g. an HTML error page, counts as a final error and does not replace it), and `GET /health` lists it under `staleTemplates` (URL → `template`, `error`, `since`, `nextTry` after a final error, `served: "last good content"`). It leaves the catalog only when the profile no longer names it.
+> - **Never loaded, listed as missing.** A template that never loaded (remote, or a local file that does not exist) stays out of the catalog and is listed under `missingTemplates` (entry → last error, with the next try after a final error).
+> - **Fetched again by the auto-reload.** On each tick without a profile change, the loader fetches only the failed entries whose backoff has passed; it sends no request for loaded entries or for entries still backing off. (The change check below is separate: it still fetches every entry on each tick, see #176.) After a transient error the loader fetches again on the next tick. After a final error the server waits 5 minutes, doubling with each further consecutive final error up to 1 hour. A reload after a profile change fetches every entry at once.
+> - **Change detection.** A template URL that answers a final status counts with that status in the profile's change check: one `404` entry does not block detecting changes of the profile or its other templates, and an entry going from `200` to `404` (or back) triggers a reload that updates `staleTemplates`. A transient error in the change check counts as "no change" for that profile, so a rate limit causes no reload loop. A change whose reload fails is reloaded again on the next tick.
+>
+> `/health` and `/ready` stay `200`: one broken URL does not take the instance out of service.
+
 <details>
 <summary><strong>Template Profile</strong></summary>
 
@@ -767,7 +776,7 @@ docker run --rm \
 ```
 
 **Behavior:**
-- Profile entries (URLs/paths) are validated; unreachable entries trigger a warning and are skipped
+- Remote profile entries are fetched with retries on transient errors (4 attempts, 60s budget per load); a template that loaded once keeps its last good content on any fetch error (listed under `staleTemplates` in `GET /health`), one that never loaded is skipped with a warning and listed under `missingTemplates`; the auto-reload fetches failed entries again (next tick after a transient error, backoff from 5 minutes up to 1 hour after a final one)
 - Templates from the profile and directory are merged; duplicates are deduplicated based on `metadata.name` (profile takes precedence)
 - On startup, the API displays loaded sources and final template names
 - Each template is tagged with its profile name in `metadata.profile` (visible in API responses)

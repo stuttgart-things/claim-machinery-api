@@ -144,6 +144,9 @@ func runServer(cmd *cobra.Command, args []string) error {
 
 	var server *api.Server
 	importSources := make(map[string]string) // template name -> import path
+	// remembers per remote template entry the last good content and error,
+	// shared by the start-up load and the reloads (#167)
+	loader := app.NewProfileLoader()
 
 	if len(profilePaths) == 0 {
 		server, err = api.NewServerWithTemplates(dirTemplates)
@@ -151,13 +154,15 @@ func runServer(cmd *cobra.Command, args []string) error {
 			importSources[t.Metadata.Name] = templatesDir
 		}
 	} else {
-		final, mergedReg, sources, err2 := loadMergedTemplates(enableTemplatesDir, templatesDir, profilePath)
+		final, mergedReg, sources, missing, stale, err2 := loadMergedTemplates(loader, true, enableTemplatesDir, templatesDir, profilePath)
 		switch {
 		case err2 == nil:
 			importSources = sources
 			server, err = api.NewServerWithTemplates(final)
 			if err == nil {
 				server.SetFunctions(mergedReg)
+				server.SetMissingTemplates(missing)
+				server.SetStaleTemplates(stale)
 			}
 		case !anyRemote(profilePaths):
 			// Local profiles only: a failure is a config error, not a blip.
@@ -319,11 +324,11 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// Load pending profiles in the background, then start the config
 	// auto-reload watcher for profile changes.
 	go func() {
-		if server.ProfilesPending() && !retryProfileLoad(stopCh, server, enableTemplatesDir, templatesDir, profilePath, initialRetryBackoff, maxRetryBackoff) {
+		if server.ProfilesPending() && !retryProfileLoad(stopCh, server, loader, enableTemplatesDir, templatesDir, profilePath, initialRetryBackoff, maxRetryBackoff) {
 			return
 		}
 		if len(profilePaths) > 0 && pollInterval > 0 {
-			watchProfilesForReload(stopCh, server, profilePath, enableTemplatesDir, templatesDir, pollInterval)
+			watchProfilesForReload(stopCh, server, loader, profilePath, enableTemplatesDir, templatesDir, pollInterval)
 		}
 	}()
 
@@ -389,14 +394,14 @@ func anyRemote(paths []string) bool {
 // retryProfileLoad loads the profiles with exponential backoff until it
 // succeeds or stopCh closes, swaps the result into the server and clears its
 // pending state. It returns false when stopped before a load succeeded.
-func retryProfileLoad(stopCh <-chan struct{}, server *api.Server, enableTemplatesDir bool, templatesDir, profilePath string, backoff, maxBackoff time.Duration) bool {
+func retryProfileLoad(stopCh <-chan struct{}, server *api.Server, loader *app.ProfileLoader, enableTemplatesDir bool, templatesDir, profilePath string, backoff, maxBackoff time.Duration) bool {
 	for attempt := 1; ; attempt++ {
 		select {
 		case <-stopCh:
 			return false
 		case <-time.After(backoff):
 		}
-		templates, reg, sources, err := loadMergedTemplates(enableTemplatesDir, templatesDir, profilePath)
+		templates, reg, sources, missing, stale, err := loadMergedTemplates(loader, true, enableTemplatesDir, templatesDir, profilePath)
 		if err != nil {
 			backoff *= 2
 			if backoff > maxBackoff {
@@ -407,6 +412,8 @@ func retryProfileLoad(stopCh <-chan struct{}, server *api.Server, enableTemplate
 		}
 		server.UpdateTemplatesAndFunctions(templates, reg)
 		server.SetImportSources(sources)
+		server.SetMissingTemplates(missing)
+		server.SetStaleTemplates(stale)
 		server.SetProfilesPending(false)
 		server.LogTemplatesWithoutOrderRoles()
 		printSection(fmt.Sprintf("📦 Templates (%d loaded after %d retries)", len(templates), attempt))
@@ -418,7 +425,14 @@ func retryProfileLoad(stopCh <-chan struct{}, server *api.Server, enableTemplate
 // watchProfilesForReload periodically checks all profiles for changes and
 // reloads templates into the running server when a change is detected.
 // Supports both local file paths and remote HTTP/HTTPS URLs.
-func watchProfilesForReload(stopCh <-chan struct{}, server *api.Server, profilePath string, enableTemplatesDir bool, templatesDir string, pollInterval time.Duration) {
+//
+// Without a change, a catch-up pass runs while remote template entries failed
+// and are due (loader.Due, #167): the starting hash may already cover a
+// template that was never loaded. It fetches only those entries; every
+// template loaded before stays as it is, so a 429 on a healthy template
+// cannot drop it. A final error (404, ...) is fetched again only after a
+// capped backoff (app.FinalRetryBackoff), a transient one on the next tick.
+func watchProfilesForReload(stopCh <-chan struct{}, server *api.Server, loader *app.ProfileLoader, profilePath string, enableTemplatesDir bool, templatesDir string, pollInterval time.Duration) {
 	paths := app.SplitProfilePaths(profilePath)
 
 	// Build initial hash map for all profiles
@@ -436,33 +450,57 @@ func watchProfilesForReload(stopCh <-chan struct{}, server *api.Server, profileP
 		case <-stopCh:
 			return
 		case <-ticker.C:
+			// new hashes are taken over only after a successful reload, so a
+			// change whose reload failed (e.g. a 429 on the profile) is
+			// detected and reloaded again on the next tick
 			changed := false
+			newHashes := make(map[string]string)
 			for _, p := range paths {
 				currentHash, ok := profileHash(p)
 				if !ok {
-					// A fetch failed: treat it as "no change" rather than reloading
-					// and dropping the templates that could not be fetched.
+					// A transient failure (429, 5xx, network): treat it as "no
+					// change" rather than reloading on every blip. A final
+					// status of a template entry is part of the hash instead,
+					// see profileHash.
 					continue
 				}
 				if currentHash != lastHashes[p] {
-					lastHashes[p] = currentHash
+					newHashes[p] = currentHash
 					changed = true
 				}
 			}
+			var due []string
 			if !changed {
-				continue
+				if due = loader.Due(); len(due) == 0 {
+					continue
+				}
 			}
-			log.Printf("[auto-reload] profile change detected, reloading...")
+			if changed {
+				log.Printf("[auto-reload] profile change detected, reloading...")
+			} else {
+				log.Printf("[auto-reload] fetching %d failed template(s) again: %s", len(due), strings.Join(due, ", "))
+			}
 
-			templates, reg, sources, err := loadMergedTemplates(enableTemplatesDir, templatesDir, profilePath)
+			templates, reg, sources, missing, stale, err := loadMergedTemplates(loader, changed, enableTemplatesDir, templatesDir, profilePath)
 			if err != nil {
 				log.Printf("[auto-reload] reload failed: %v (keeping previous)", err)
 				continue
 			}
+			for p, h := range newHashes {
+				lastHashes[p] = h
+			}
 
 			server.UpdateTemplatesAndFunctions(templates, reg)
 			server.SetImportSources(sources)
+			server.SetMissingTemplates(missing)
 			server.LogTemplatesWithoutOrderRoles()
+			server.SetStaleTemplates(stale)
+			for e, st := range stale {
+				log.Printf("[auto-reload] template %s (%s) served from its last good content: %s", st.Template, e, st.Error)
+			}
+			for e, why := range missing {
+				log.Printf("[auto-reload] template %s still missing: %s", e, why)
+			}
 
 			// Build new name set for diff
 			newNames := make([]string, 0, len(templates))
@@ -512,25 +550,29 @@ func watchProfilesForReload(stopCh <-chan struct{}, server *api.Server, profileP
 }
 
 // loadMergedTemplates loads and merges templates from directory and multiple profiles,
-// replicating the startup merge logic. Also returns the function registry and import sources.
-func loadMergedTemplates(enableTemplatesDir bool, templatesDir, profilePath string) ([]*claimtemplate.ClaimTemplate, *functions.Registry, map[string]string, error) {
+// replicating the startup merge logic. Also returns the function registry, the
+// import sources and the profile template entries that could not be fetched
+// (entry => error) or are served from their last good content (stale).
+// full fetches every remote template entry; otherwise only
+// the failed ones that are due (see app.ProfileLoader).
+func loadMergedTemplates(loader *app.ProfileLoader, full bool, enableTemplatesDir bool, templatesDir, profilePath string) ([]*claimtemplate.ClaimTemplate, *functions.Registry, map[string]string, map[string]string, map[string]app.StaleTemplate, error) {
 	var dirTemplates []*claimtemplate.ClaimTemplate
 	if enableTemplatesDir {
 		var err error
 		dirTemplates, err = app.LoadAllTemplates(templatesDir)
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("load templates from dir: %w", err)
+			return nil, nil, nil, nil, nil, fmt.Errorf("load templates from dir: %w", err)
 		}
 	}
 
-	profileResults, err := app.LoadMultipleProfiles(profilePath)
+	profileResults, err := loader.LoadMultipleProfiles(profilePath, full)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("load templates from profiles: %w", err)
+		return nil, nil, nil, nil, nil, fmt.Errorf("load templates from profiles: %w", err)
 	}
 
 	profileTemplates, mergedReg, profileSources, err := app.MergeProfileResults(profileResults)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("merge profiles: %w", err)
+		return nil, nil, nil, nil, nil, fmt.Errorf("merge profiles: %w", err)
 	}
 
 	merged := make(map[string]*claimtemplate.ClaimTemplate)
@@ -550,15 +592,23 @@ func loadMergedTemplates(enableTemplatesDir bool, templatesDir, profilePath stri
 	for _, t := range merged {
 		result = append(result, t)
 	}
-	return result, mergedReg, importSources, nil
+	return result, mergedReg, importSources, app.MissingTemplates(profileResults), app.StaleTemplates(profileResults), nil
 }
 
 // profileHash returns a SHA-256 hex digest over a profile and every template
 // it lists, so editing a referenced template triggers a reload just like
-// editing the profile itself. ok is false when any source could not be read.
+// editing the profile itself.
+//
+// A remote template entry that answers a final status (404, 403, ...) is
+// hashed as that status ("state:status:404"): the hash still changes when another entry or the profile
+// changes, and when the entry goes away or comes back, so the full reload
+// removes or loads it (#167). ok is false when the profile itself could not
+// be read, a local entry is unreadable, or a remote entry failed
+// transiently (429, 5xx, network): that tick
+// counts as "no change", so a rate limit cannot cause a reload loop.
 func profileHash(path string) (string, bool) {
 	ph := sourceHash(path)
-	if ph == "" {
+	if ph == "" || strings.HasPrefix(ph, finalStatePrefix) {
 		return "", false
 	}
 	entries, err := app.ProfileTemplateEntries(path)
@@ -577,8 +627,16 @@ func profileHash(path string) (string, bool) {
 	return fmt.Sprintf("%x", h.Sum(nil)), true
 }
 
-// sourceHash returns the SHA-256 hex digest of a local file or remote URL.
-// Returns empty string on error.
+// finalStatePrefix marks a sourceHash value that is a final state rather
+// than a content digest.
+const finalStatePrefix = "state:"
+
+// hashUserAgent is the User-Agent of the change check's fetches.
+const hashUserAgent = "claim-machinery-api (reload change check)"
+
+// sourceHash returns the SHA-256 hex digest of a local file or remote URL,
+// "state:status:<code>" for a URL answering a final status, and "" on any
+// other error.
 func sourceHash(path string) string {
 	if strings.HasPrefix(path, "http://") || strings.HasPrefix(path, "https://") {
 		return remoteHash(path)
@@ -600,11 +658,17 @@ func fileHash(path string) string {
 	return fmt.Sprintf("%x", h.Sum(nil))
 }
 
-// remoteHash fetches a URL and returns the SHA-256 hex digest of the response body,
-// or empty string on error.
+// remoteHash fetches a URL and returns the SHA-256 hex digest of the response
+// body, "state:status:<code>" for a final status, or empty string on a
+// transient error.
 func remoteHash(url string) string {
 	client := &http.Client{Timeout: 15 * time.Second}
-	resp, err := client.Get(url)
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return ""
+	}
+	req.Header.Set("User-Agent", hashUserAgent)
+	resp, err := client.Do(req)
 	if err != nil {
 		log.Printf("Failed to fetch %s for hash check: %v", url, err)
 		return ""
@@ -612,7 +676,10 @@ func remoteHash(url string) string {
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 400 {
 		log.Printf("%s returned status %s during hash check", url, resp.Status)
-		return ""
+		if app.TransientStatus(resp.StatusCode) {
+			return ""
+		}
+		return fmt.Sprintf("%sstatus:%d", finalStatePrefix, resp.StatusCode)
 	}
 	h := sha256.New()
 	if _, err := io.Copy(h, resp.Body); err != nil {

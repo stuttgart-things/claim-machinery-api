@@ -1,14 +1,13 @@
 package app
 
 import (
+	"bytes"
+	"context"
 	"fmt"
-	"io"
 	"log"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/stuttgart-things/claim-machinery-api/internal/claimtemplate"
 	"github.com/stuttgart-things/claim-machinery-api/internal/functions"
@@ -30,17 +29,33 @@ type ProfileResult struct {
 	Templates []*claimtemplate.ClaimTemplate
 	Sources   []string
 	Functions *functions.Registry
+	// Missing lists the template entries the profile names that could not be
+	// fetched and never loaded (entry => last error), see MissingTemplates
+	// (#167).
+	Missing map[string]string
+	// Stale lists the template entries served from their last good content
+	// because the latest fetch failed (entry => details), see StaleTemplates.
+	Stale map[string]StaleTemplate
 }
 
 // LoadProfileWithFunctions loads templates and functions from a profile file.
+// It fetches every remote entry (a fresh ProfileLoader, nothing remembered).
 func LoadProfileWithFunctions(profilePath string) (*ProfileResult, error) {
-	p, err := parseProfile(profilePath)
+	l := NewProfileLoader()
+	ps := l.newPass(true)
+	defer ps.cancel()
+	return l.loadProfile(ps, profilePath)
+}
+
+// loadProfile loads one profile within a load pass.
+func (l *ProfileLoader) loadProfile(ps *loadPass, profilePath string) (*ProfileResult, error) {
+	p, err := parseProfile(ps.ctx, profilePath)
 	if err != nil {
 		return nil, err
 	}
 
 	profileName := resolveProfileName(p, profilePath)
-	templates, sources := loadTemplateEntries(p)
+	templates, sources, missing, stale := l.loadTemplateEntries(ps, p)
 
 	// Tag every template with the profile name
 	for _, t := range templates {
@@ -52,25 +67,49 @@ func LoadProfileWithFunctions(profilePath string) (*ProfileResult, error) {
 		Templates: templates,
 		Sources:   sources,
 		Functions: functions.NewRegistry(p.Functions),
+		Missing:   missing,
+		Stale:     stale,
 	}, nil
+}
+
+// StaleTemplates merges the Stale entries of several profile results. It
+// returns nil when no template is served from a last good state.
+func StaleTemplates(results []*ProfileResult) map[string]StaleTemplate {
+	var out map[string]StaleTemplate
+	for _, r := range results {
+		for e, st := range r.Stale {
+			if out == nil {
+				out = make(map[string]StaleTemplate)
+			}
+			out[e] = st
+		}
+	}
+	return out
+}
+
+// MissingTemplates merges the Missing entries of several profile results
+// (entry => last error). It returns nil when every entry was fetched.
+func MissingTemplates(results []*ProfileResult) map[string]string {
+	var out map[string]string
+	for _, r := range results {
+		for e, why := range r.Missing {
+			if out == nil {
+				out = make(map[string]string)
+			}
+			out[e] = why
+		}
+	}
+	return out
 }
 
 // LoadMultipleProfiles loads templates and functions from multiple colon-separated profile paths.
 // Templates are merged by metadata.name (later profiles override earlier ones on conflict).
 // Functions from all profiles are merged; duplicate function names cause an error.
+// It fetches every remote entry (a fresh ProfileLoader, nothing remembered);
+// the server uses ProfileLoader.LoadMultipleProfiles to keep state between
+// reloads.
 func LoadMultipleProfiles(profilePaths string) ([]*ProfileResult, error) {
-	paths := SplitProfilePaths(profilePaths)
-	var results []*ProfileResult
-
-	for _, p := range paths {
-		result, err := LoadProfileWithFunctions(p)
-		if err != nil {
-			return nil, fmt.Errorf("load profile %s: %w", p, err)
-		}
-		results = append(results, result)
-	}
-
-	return results, nil
+	return NewProfileLoader().LoadMultipleProfiles(profilePaths, true)
 }
 
 // MergeProfileResults merges multiple ProfileResults into consolidated templates, sources, and functions.
@@ -213,41 +252,38 @@ func resolveProfileName(p *profileYAML, profilePath string) string {
 // profilePath can be a local file path or an HTTP/HTTPS URL. Individual
 // entries inside the profile can also be local paths or URLs.
 func LoadTemplatesFromProfile(profilePath string) ([]*claimtemplate.ClaimTemplate, []string, error) {
-	p, err := parseProfile(profilePath)
+	l := NewProfileLoader()
+	ps := l.newPass(true)
+	defer ps.cancel()
+	p, err := parseProfile(ps.ctx, profilePath)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	templates, sources := loadTemplateEntries(p)
+	templates, sources, _, _ := l.loadTemplateEntries(ps, p)
 	return templates, sources, nil
 }
 
 // parseProfile reads and parses a profile YAML from a local path or URL.
-func parseProfile(profilePath string) (*profileYAML, error) {
-	var reader io.ReadCloser
-
-	if strings.HasPrefix(profilePath, "http://") || strings.HasPrefix(profilePath, "https://") {
-		tmpPath, err := downloadToTemp(profilePath)
+// A remote profile is fetched with retries within ctx (the pass budget).
+func parseProfile(ctx context.Context, profilePath string) (*profileYAML, error) {
+	var data []byte
+	if isRemote(profilePath) {
+		body, err := fetchWithRetry(ctx, profilePath)
 		if err != nil {
 			return nil, fmt.Errorf("download profile from %s: %w", profilePath, err)
 		}
-		defer func() { _ = os.Remove(tmpPath) }()
-		f, err := os.Open(tmpPath)
-		if err != nil {
-			return nil, fmt.Errorf("open downloaded profile: %w", err)
-		}
-		reader = f
+		data = body
 	} else {
-		f, err := os.Open(profilePath)
+		body, err := os.ReadFile(profilePath)
 		if err != nil {
 			return nil, fmt.Errorf("open profile: %w", err)
 		}
-		reader = f
+		data = body
 	}
-	defer func() { _ = reader.Close() }()
 
 	var p profileYAML
-	if err := yaml.NewDecoder(reader).Decode(&p); err != nil {
+	if err := yaml.NewDecoder(bytes.NewReader(data)).Decode(&p); err != nil {
 		return nil, fmt.Errorf("parse profile yaml: %w", err)
 	}
 	return &p, nil
@@ -256,7 +292,9 @@ func parseProfile(profilePath string) (*profileYAML, error) {
 // ProfileTemplateEntries returns the template entries (local paths or URLs)
 // listed in a profile, without loading them.
 func ProfileTemplateEntries(profilePath string) ([]string, error) {
-	p, err := parseProfile(profilePath)
+	ctx, cancel := context.WithTimeout(context.Background(), FetchBudget)
+	defer cancel()
+	p, err := parseProfile(ctx, profilePath)
 	if err != nil {
 		return nil, err
 	}
@@ -274,38 +312,56 @@ func profileEntries(p *profileYAML) []string {
 	return entries
 }
 
-// loadTemplateEntries resolves template entries (local or remote) from a parsed profile.
-func loadTemplateEntries(p *profileYAML) ([]*claimtemplate.ClaimTemplate, []string) {
+// loadTemplateEntries resolves template entries (local or remote) from a parsed
+// profile. Entries that could not be fetched are skipped and returned in
+// missing (entry => error), so the server can show them and the reload can
+// fetch them again (#167). Remote entries go through l.remote: in a catch-up
+// pass only the failed ones are fetched, and a template loaded before stays,
+// from its last good content, when its fetch fails (returned in stale).
+func (l *ProfileLoader) loadTemplateEntries(ps *loadPass, p *profileYAML) ([]*claimtemplate.ClaimTemplate, []string, map[string]string, map[string]StaleTemplate) {
 	entries := profileEntries(p)
 
 	var (
 		out     []*claimtemplate.ClaimTemplate
 		sources []string
+		missing map[string]string
+		stale   map[string]StaleTemplate
 	)
+	skip := func(e string, err error) {
+		if missing == nil {
+			missing = make(map[string]string)
+		}
+		missing[e] = err.Error()
+	}
 
 	for _, e := range entries {
-		localPath := e
-		if strings.HasPrefix(e, "http://") || strings.HasPrefix(e, "https://") {
-			// Validate URL via HEAD (fallback to GET), then download
-			if err := validateURL(e); err != nil {
-				log.Printf("⚠️  skip unreachable URL %s: %v", e, err)
+		var (
+			tmpl *claimtemplate.ClaimTemplate
+			err  error
+		)
+		if isRemote(e) {
+			r := l.remote(ps, e)
+			if r.err != nil {
+				log.Printf("⚠️  skip unreachable URL %s: %v", e, r.err)
+				skip(e, r.err)
 				continue
 			}
-			pth, err := downloadToTemp(e)
-			if err != nil {
-				log.Printf("⚠️  failed to download %s: %v (skipping)", e, err)
-				continue
+			tmpl, err = loadTemplateBytes(e, r.body)
+			if err == nil && r.stale != nil {
+				if stale == nil {
+					stale = make(map[string]StaleTemplate)
+				}
+				stale[e] = *r.stale
 			}
-			localPath = pth
 		} else {
 			// Ensure local path exists
-			if _, err := os.Stat(localPath); err != nil {
-				log.Printf("⚠️  missing local template %s: %v (skipping)", localPath, err)
+			if _, serr := os.Stat(e); serr != nil {
+				log.Printf("⚠️  missing local template %s: %v (skipping)", e, serr)
+				skip(e, serr)
 				continue
 			}
+			tmpl, err = claimtemplate.LoadClaimTemplate(e)
 		}
-
-		tmpl, err := claimtemplate.LoadClaimTemplate(localPath)
 		if err != nil {
 			log.Printf("⚠️  failed to load template %s: %v (skipping)", e, err)
 			continue
@@ -314,52 +370,23 @@ func loadTemplateEntries(p *profileYAML) ([]*claimtemplate.ClaimTemplate, []stri
 		sources = append(sources, e)
 	}
 
-	return out, sources
+	return out, sources, missing, stale
 }
 
-func validateURL(u string) error {
-	client := &http.Client{Timeout: 10 * time.Second}
-	// Try HEAD first
-	req, _ := http.NewRequest(http.MethodHead, u, nil)
-	resp, err := client.Do(req)
-	if err == nil && resp != nil {
-		defer func() { _ = resp.Body.Close() }()
-		if resp.StatusCode >= 200 && resp.StatusCode < 400 {
-			return nil
-		}
-	}
-	// Fallback to GET
-	resp, err = client.Get(u)
+// loadTemplateBytes parses a fetched template through a temp file, so it
+// goes through the same checks as a local one.
+func loadTemplateBytes(u string, body []byte) (*claimtemplate.ClaimTemplate, error) {
+	f, err := os.CreateTemp("", "claim-template-*"+filepath.Ext(u))
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode < 200 || resp.StatusCode >= 400 {
-		return fmt.Errorf("unexpected status: %s", resp.Status)
+	defer func() { _ = os.Remove(f.Name()) }()
+	if _, err := f.Write(body); err != nil {
+		_ = f.Close()
+		return nil, err
 	}
-	return nil
-}
-
-func downloadToTemp(u string) (string, error) {
-	client := &http.Client{Timeout: 30 * time.Second}
-	resp, err := client.Get(u)
-	if err != nil {
-		return "", err
+	if err := f.Close(); err != nil {
+		return nil, err
 	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode < 200 || resp.StatusCode >= 400 {
-		return "", fmt.Errorf("download status: %s", resp.Status)
-	}
-
-	// Make a temp file with a stable extension if possible
-	ext := filepath.Ext(u)
-	f, err := os.CreateTemp("", "claim-template-*"+ext)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = f.Close() }()
-	if _, err := io.Copy(f, resp.Body); err != nil {
-		return "", err
-	}
-	return f.Name(), nil
+	return claimtemplate.LoadClaimTemplate(f.Name())
 }
