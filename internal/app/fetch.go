@@ -26,9 +26,10 @@ var (
 	FetchTimeout = 30 * time.Second
 	// FetchBudget bounds all fetches of one load pass (start-up, a reload or
 	// a catch-up), retries and waits included. Once it is used up, the
-	// remaining entries are not fetched in this pass and count as missing
-	// with a transient error, so the next reload tick tries them again. Many
-	// unreachable URLs therefore cannot hold up the start for minutes.
+	// remaining entries are not fetched in this pass and fail with a
+	// transient error (missing, or stale if loaded before), so the next
+	// reload tick tries them again. Many unreachable URLs therefore cannot
+	// hold up the start for minutes.
 	FetchBudget = 60 * time.Second
 	// FinalRetryBackoff and FinalRetryBackoffMax space out the catch-up
 	// fetches of an entry that failed with a final error (404, 403, ...):
@@ -39,6 +40,16 @@ var (
 	FinalRetryBackoff    = 5 * time.Minute
 	FinalRetryBackoffMax = time.Hour
 )
+
+// LoaderUserAgent is the User-Agent of the profile and template fetches, so
+// they can be told apart from the auto-reload's change check in logs.
+const LoaderUserAgent = "claim-machinery-api (profile loader)"
+
+// TransientStatus reports whether an HTTP status may pass on its own (429 or
+// a 5xx); any other status outside 2xx/3xx is final.
+func TransientStatus(code int) bool {
+	return code == http.StatusTooManyRequests || code >= 500
+}
 
 // statusError is a fetch answered with a status outside 2xx/3xx.
 type statusError struct {
@@ -57,7 +68,7 @@ func transient(err error) bool {
 	}
 	var se *statusError
 	if errors.As(err, &se) {
-		return se.code == http.StatusTooManyRequests || se.code >= 500
+		return TransientStatus(se.code)
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return true
@@ -82,8 +93,14 @@ func isRemote(s string) bool {
 // the pass budget in ctx lasts.
 func fetchWithRetry(ctx context.Context, u string) ([]byte, error) {
 	backoff := FetchBackoff
+	var lastErr error
 	for attempt := 1; ; attempt++ {
 		if ctx.Err() != nil {
+			if lastErr != nil {
+				// used up while waiting for the next attempt: keep the
+				// error that made us wait
+				return nil, fmt.Errorf("fetch budget of %s used up after %d attempts: %w", FetchBudget, attempt-1, lastErr)
+			}
 			return nil, fmt.Errorf("not fetched, fetch budget of %s used up: %w", FetchBudget, context.DeadlineExceeded)
 		}
 		body, err := fetchOnce(ctx, u)
@@ -97,8 +114,9 @@ func fetchWithRetry(ctx context.Context, u string) ([]byte, error) {
 			return nil, err
 		}
 		if dl, ok := ctx.Deadline(); ok && time.Until(dl) < backoff {
-			return nil, fmt.Errorf("%w (after %d attempts, fetch budget of %s used up)", err, attempt, FetchBudget)
+			return nil, fmt.Errorf("fetch budget of %s used up after %d attempts: %w", FetchBudget, attempt, err)
 		}
+		lastErr = err
 		log.Printf("[profiles] fetch %s failed: %v (attempt %d/%d, retry in %s)", u, err, attempt, FetchAttempts, backoff)
 		select {
 		case <-ctx.Done():
@@ -114,6 +132,7 @@ func fetchOnce(ctx context.Context, u string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	req.Header.Set("User-Agent", LoaderUserAgent)
 	client := &http.Client{Timeout: FetchTimeout}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -134,11 +153,13 @@ func fetchOnce(ctx context.Context, u string) ([]byte, error) {
 //   - A catch-up pass (no profile change, but entries Due) fetches only the
 //     entries that failed and whose backoff has passed; every other entry
 //     keeps the content loaded before, without a request.
-//   - When a fetch fails with a transient error, an entry that was loaded
-//     before keeps its previous content: a rate limit or a network blip never
-//     removes a template from the catalog. A final error (404, 403, ...)
-//     drops the previous content: the template leaves the catalog and is
-//     listed as missing, with its next try.
+//   - When a fetch fails, with any error (429, 5xx, but also 404, 403), an
+//     entry that was loaded before keeps its last good content and is
+//     reported as stale (StaleTemplate). Template URLs are pinned: a 404 on
+//     a URL that loaded before means a deleted tag, an outage or a
+//     misconfiguration, not a changed template, and must not take ordering
+//     down. A template leaves the catalog only when no profile names it.
+//   - An entry that never loaded is missing (ProfileResult.Missing).
 //
 // Local entries are read on every pass; they need no network.
 type ProfileLoader struct {
@@ -149,12 +170,32 @@ type ProfileLoader struct {
 
 // entryState is what the loader remembers about one remote template entry.
 type entryState struct {
-	body          []byte    // last good content; nil if never loaded or dropped after a final error
+	body          []byte    // last good content; nil if it never loaded
 	err           error     // last fetch error; nil after a success
 	final         bool      // err is final (404, ...), see transient
 	finalFailures int       // consecutive final errors; a transient error or a success resets it
+	failingSince  time.Time // first failure since the last success
 	nextTry       time.Time // a catch-up pass does not fetch before
 }
+
+// StaleTemplate is a template entry served from its last good content
+// because its latest fetch failed (#167); /health shows it.
+type StaleTemplate struct {
+	// Template is the metadata.name of the template served.
+	Template string `json:"template"`
+	// Error is the latest fetch error.
+	Error string `json:"error"`
+	// Since is the first failed fetch since the last success.
+	Since time.Time `json:"since"`
+	// NextTry is when the reload fetches it again after a final error;
+	// nil after a transient one (next tick).
+	NextTry *time.Time `json:"nextTry,omitempty"`
+	// Served says what the catalog serves meanwhile.
+	Served string `json:"served"`
+}
+
+// staleServed is StaleTemplate.Served.
+const staleServed = "last good content"
 
 // NewProfileLoader returns a loader without remembered entries.
 func NewProfileLoader() *ProfileLoader {
@@ -171,8 +212,9 @@ type loadPass struct {
 }
 
 type entryResult struct {
-	body []byte
-	err  error
+	body  []byte
+	err   error
+	stale *StaleTemplate // set when body is the last good content of a failing entry
 }
 
 func (l *ProfileLoader) newPass(full bool) *loadPass {
@@ -226,9 +268,9 @@ func (l *ProfileLoader) Due() []string {
 // remote returns the content of a remote template entry for this pass,
 // fetching it when the pass is full, the entry is new, or it failed and its
 // backoff has passed. Caller holds l.mu.
-func (l *ProfileLoader) remote(ps *loadPass, e string) ([]byte, error) {
+func (l *ProfileLoader) remote(ps *loadPass, e string) entryResult {
 	if r, ok := ps.seen[e]; ok {
-		return r.body, r.err
+		return r
 	}
 	st := l.entries[e]
 	if st == nil {
@@ -252,28 +294,32 @@ func (l *ProfileLoader) remote(ps *loadPass, e string) ([]byte, error) {
 			r.body = body
 			break
 		}
+		if st.err == nil {
+			st.failingSince = now
+		}
 		st.err, st.final = err, !transient(err)
 		if st.final {
 			st.finalFailures++
-			// the source says the template is gone: do not keep serving
-			// a stale copy, show it as missing instead
-			if st.body != nil {
-				log.Printf("⚠️  fetch %s failed with a final error: %v (removing the template loaded before)", e, err)
-			}
-			st.body = nil
 		} else {
 			st.finalFailures = 0
 		}
 		st.nextTry = now.Add(st.retryDelay())
 		if st.body != nil {
-			log.Printf("⚠️  fetch %s failed: %v (keeping the template loaded before)", e, st.describe())
+			log.Printf("⚠️  fetch %s failed: %v (serving the last good content)", e, st.describe())
 			r.body = st.body
 		} else {
 			r.err = st.describe()
 		}
 	}
+	if r.body != nil && st.err != nil {
+		r.stale = &StaleTemplate{Error: st.err.Error(), Since: st.failingSince, Served: staleServed}
+		if st.final {
+			next := st.nextTry
+			r.stale.NextTry = &next
+		}
+	}
 	ps.seen[e] = r
-	return r.body, r.err
+	return r
 }
 
 // retryDelay is how long a catch-up pass waits before fetching a failed entry

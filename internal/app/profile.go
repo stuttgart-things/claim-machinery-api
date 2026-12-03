@@ -30,8 +30,12 @@ type ProfileResult struct {
 	Sources   []string
 	Functions *functions.Registry
 	// Missing lists the template entries the profile names that could not be
-	// fetched (entry => last error), see MissingTemplates (#167).
+	// fetched and never loaded (entry => last error), see MissingTemplates
+	// (#167).
 	Missing map[string]string
+	// Stale lists the template entries served from their last good content
+	// because the latest fetch failed (entry => details), see StaleTemplates.
+	Stale map[string]StaleTemplate
 }
 
 // LoadProfileWithFunctions loads templates and functions from a profile file.
@@ -51,7 +55,7 @@ func (l *ProfileLoader) loadProfile(ps *loadPass, profilePath string) (*ProfileR
 	}
 
 	profileName := resolveProfileName(p, profilePath)
-	templates, sources, missing := l.loadTemplateEntries(ps, p)
+	templates, sources, missing, stale := l.loadTemplateEntries(ps, p)
 
 	// Tag every template with the profile name
 	for _, t := range templates {
@@ -64,7 +68,23 @@ func (l *ProfileLoader) loadProfile(ps *loadPass, profilePath string) (*ProfileR
 		Sources:   sources,
 		Functions: functions.NewRegistry(p.Functions),
 		Missing:   missing,
+		Stale:     stale,
 	}, nil
+}
+
+// StaleTemplates merges the Stale entries of several profile results. It
+// returns nil when no template is served from a last good state.
+func StaleTemplates(results []*ProfileResult) map[string]StaleTemplate {
+	var out map[string]StaleTemplate
+	for _, r := range results {
+		for e, st := range r.Stale {
+			if out == nil {
+				out = make(map[string]StaleTemplate)
+			}
+			out[e] = st
+		}
+	}
+	return out
 }
 
 // MissingTemplates merges the Missing entries of several profile results
@@ -240,7 +260,7 @@ func LoadTemplatesFromProfile(profilePath string) ([]*claimtemplate.ClaimTemplat
 		return nil, nil, err
 	}
 
-	templates, sources, _ := l.loadTemplateEntries(ps, p)
+	templates, sources, _, _ := l.loadTemplateEntries(ps, p)
 	return templates, sources, nil
 }
 
@@ -296,15 +316,16 @@ func profileEntries(p *profileYAML) []string {
 // profile. Entries that could not be fetched are skipped and returned in
 // missing (entry => error), so the server can show them and the reload can
 // fetch them again (#167). Remote entries go through l.remote: in a catch-up
-// pass only the failed ones are fetched, and a template loaded before stays
-// when its fetch fails.
-func (l *ProfileLoader) loadTemplateEntries(ps *loadPass, p *profileYAML) ([]*claimtemplate.ClaimTemplate, []string, map[string]string) {
+// pass only the failed ones are fetched, and a template loaded before stays,
+// from its last good content, when its fetch fails (returned in stale).
+func (l *ProfileLoader) loadTemplateEntries(ps *loadPass, p *profileYAML) ([]*claimtemplate.ClaimTemplate, []string, map[string]string, map[string]StaleTemplate) {
 	entries := profileEntries(p)
 
 	var (
 		out     []*claimtemplate.ClaimTemplate
 		sources []string
 		missing map[string]string
+		stale   map[string]StaleTemplate
 	)
 	skip := func(e string, err error) {
 		if missing == nil {
@@ -319,13 +340,21 @@ func (l *ProfileLoader) loadTemplateEntries(ps *loadPass, p *profileYAML) ([]*cl
 			err  error
 		)
 		if isRemote(e) {
-			body, ferr := l.remote(ps, e)
-			if ferr != nil {
-				log.Printf("⚠️  skip unreachable URL %s: %v", e, ferr)
-				skip(e, ferr)
+			r := l.remote(ps, e)
+			if r.err != nil {
+				log.Printf("⚠️  skip unreachable URL %s: %v", e, r.err)
+				skip(e, r.err)
 				continue
 			}
-			tmpl, err = loadTemplateBytes(e, body)
+			tmpl, err = loadTemplateBytes(e, r.body)
+			if err == nil && r.stale != nil {
+				if stale == nil {
+					stale = make(map[string]StaleTemplate)
+				}
+				st := *r.stale
+				st.Template = tmpl.Metadata.Name
+				stale[e] = st
+			}
 		} else {
 			// Ensure local path exists
 			if _, serr := os.Stat(e); serr != nil {
@@ -343,7 +372,7 @@ func (l *ProfileLoader) loadTemplateEntries(ps *loadPass, p *profileYAML) ([]*cl
 		sources = append(sources, e)
 	}
 
-	return out, sources, missing
+	return out, sources, missing, stale
 }
 
 // loadTemplateBytes parses a fetched template through a temp file, so it

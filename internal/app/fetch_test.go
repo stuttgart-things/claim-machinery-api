@@ -107,6 +107,26 @@ func TestProfileFetchBudget(t *testing.T) {
 	assert.Len(t, l.Due(), 10, "budget errors are transient: due on the next tick")
 }
 
+// When the budget does not last until the next attempt, the error keeps
+// the failure that made the fetch wait.
+func TestFetchBudgetKeepsLastError(t *testing.T) {
+	shortRetry(t, 4)
+	setVar(t, &FetchBackoff, time.Second)
+	setVar(t, &FetchBudget, 100*time.Millisecond)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), FetchBudget)
+	defer cancel()
+	_, err := fetchWithRetry(ctx, srv.URL+"/t.yaml")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "fetch budget of 100ms used up after 1 attempts")
+	assert.Contains(t, err.Error(), "503")
+	assert.True(t, transient(err))
+}
+
 // In a catch-up pass only failed entries are fetched; a full pass that fails
 // on a template loaded before keeps that template (#167 review).
 func TestProfileLoaderKeepsLoadedTemplates(t *testing.T) {
@@ -145,6 +165,9 @@ func TestProfileLoaderKeepsLoadedTemplates(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, results[0].Templates, 1)
 	assert.Empty(t, results[0].Missing)
+	stale := StaleTemplates(results)[srv.URL+"/template.yaml"]
+	assert.Contains(t, stale.Error, "429")
+	assert.Nil(t, stale.NextTry, "transient: next tick")
 	assert.Equal(t, int32(2), calls.Load())
 	assert.Equal(t, []string{srv.URL + "/template.yaml"}, l.Due())
 
@@ -216,11 +239,12 @@ func TestProfileLoaderBacksOffFinalErrors(t *testing.T) {
 	assert.Empty(t, l.Due())
 }
 
-// A final error (404) on a template loaded before removes it from the
-// catalog and lists it as missing with its next try; it is not kept as a
-// stale copy (a transient error keeps it, see
-// TestProfileLoaderKeepsLoadedTemplates).
-func TestProfileLoaderFinalErrorRemovesLoadedTemplate(t *testing.T) {
+// A final error (404) on a template loaded before keeps it in the catalog
+// from its last good content and reports it as stale with the error, since
+// and next try; template URLs are pinned, so a 404 means an outage or a
+// deleted tag, not a changed template (#167). A template that never loaded
+// and fails finally stays missing (TestProfileLoaderBacksOffFinalErrors).
+func TestProfileLoaderFinalErrorKeepsLoadedTemplate(t *testing.T) {
 	shortRetry(t, 4)
 	setVar(t, &FinalRetryBackoff, time.Minute)
 	body := simpleTemplate(t)
@@ -237,31 +261,55 @@ func TestProfileLoaderFinalErrorRemovesLoadedTemplate(t *testing.T) {
 	defer srv.Close()
 	entry := srv.URL + "/template.yaml"
 	profile := profileFor(t, entry)
-	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	now := t0
 	l := NewProfileLoader()
 	l.now = func() time.Time { return now }
 
 	results, err := l.LoadMultipleProfiles(profile, true)
 	require.NoError(t, err)
 	require.Len(t, results[0].Templates, 1)
+	name := results[0].Templates[0].Metadata.Name
+	assert.Nil(t, StaleTemplates(results))
 
-	// the profile changed (full pass), the URL answers 404 now
+	// the URL answers 404 now (full pass, e.g. after a change was detected)
 	gone.Store(true)
 	results, err = l.LoadMultipleProfiles(profile, true)
 	require.NoError(t, err)
-	assert.Empty(t, results[0].Templates)
-	assert.Contains(t, results[0].Missing[entry], "404")
-	assert.Contains(t, results[0].Missing[entry], "final error, next try after 2026-01-01T00:01:00Z")
+	require.Len(t, results[0].Templates, 1, "a loaded template stays on a final error")
+	assert.Empty(t, results[0].Missing)
+	st := StaleTemplates(results)[entry]
+	assert.Equal(t, name, st.Template)
+	assert.Contains(t, st.Error, "404")
+	assert.Equal(t, t0, st.Since)
+	require.NotNil(t, st.NextTry)
+	assert.Equal(t, t0.Add(time.Minute), *st.NextTry)
+	assert.Equal(t, "last good content", st.Served)
 	assert.Equal(t, int32(2), calls.Load())
 
-	// a catch-up within the backoff does not fetch and does not bring the
-	// stale copy back
+	// a catch-up within the backoff does not fetch; still served and stale
 	now = now.Add(30 * time.Second)
 	results, err = l.LoadMultipleProfiles(profile, false)
 	require.NoError(t, err)
-	assert.Empty(t, results[0].Templates)
-	assert.Contains(t, results[0].Missing[entry], "404")
+	require.Len(t, results[0].Templates, 1)
+	assert.Contains(t, StaleTemplates(results), entry)
 	assert.Equal(t, int32(2), calls.Load())
+
+	// after the backoff the catch-up fetches again; once it answers the
+	// entry is fresh, not stale
+	gone.Store(false)
+	now = now.Add(30 * time.Second)
+	results, err = l.LoadMultipleProfiles(profile, false)
+	require.NoError(t, err)
+	require.Len(t, results[0].Templates, 1)
+	assert.Nil(t, StaleTemplates(results))
+	assert.Equal(t, int32(3), calls.Load())
+
+	// it leaves the catalog only when the profile no longer names it
+	results, err = l.LoadMultipleProfiles(profileFor(t, "testdata/simple-template.yaml"), true)
+	require.NoError(t, err)
+	assert.Nil(t, StaleTemplates(results))
+	assert.Empty(t, l.Due())
 }
 
 // Earlier transient failures do not lengthen the backoff of a final error:

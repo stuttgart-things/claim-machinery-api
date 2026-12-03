@@ -9,10 +9,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stuttgart-things/claim-machinery-api/internal/app"
 	"github.com/stuttgart-things/claim-machinery-api/internal/claimtemplate"
 	"github.com/stuttgart-things/claim-machinery-api/internal/render/rendertest"
 )
@@ -285,4 +287,38 @@ func TestHealthShowsMissingTemplates(t *testing.T) {
 
 	server.SetMissingTemplates(nil)
 	assert.NotContains(t, get("/health").Body.String(), "missingTemplates")
+}
+
+// TestHealthShowsStaleTemplates (#167): a template served from its last good
+// content because its fetch fails is listed under staleTemplates.
+func TestHealthShowsStaleTemplates(t *testing.T) {
+	server, err := NewServerWithTemplates(nil)
+	require.NoError(t, err)
+	get := func() *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		server.router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/health", nil))
+		return w
+	}
+	assert.NotContains(t, get().Body.String(), "staleTemplates")
+
+	url := "https://example.com/templates/vm.yaml"
+	next := time.Date(2026, 1, 1, 0, 5, 0, 0, time.UTC)
+	server.SetStaleTemplates(map[string]app.StaleTemplate{url: {
+		Template: "vm", Error: "unexpected status: 404 Not Found", Since: next.Add(-5 * time.Minute), NextTry: &next, Served: "last good content",
+	}})
+	w := get()
+	require.Equal(t, http.StatusOK, w.Code)
+	var body struct {
+		StaleTemplates map[string]app.StaleTemplate `json:"staleTemplates"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	st := body.StaleTemplates[url]
+	assert.Equal(t, "vm", st.Template)
+	assert.Contains(t, st.Error, "404")
+	require.NotNil(t, st.NextTry)
+	assert.True(t, next.Equal(*st.NextTry))
+	assert.Equal(t, "last good content", st.Served)
+
+	server.SetStaleTemplates(nil)
+	assert.NotContains(t, get().Body.String(), "staleTemplates")
 }

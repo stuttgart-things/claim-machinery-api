@@ -46,6 +46,9 @@ type Server struct {
 	// missingTemplates are the template entries the profiles name that could
 	// not be fetched (entry => last error); /health shows them (#167).
 	missingTemplates map[string]string
+	// staleTemplates are the template entries served from their last good
+	// content because the latest fetch failed (entry => details, #167).
+	staleTemplates map[string]app.StaleTemplate
 	// basePath is the prefix the UI answers under behind sthings-portal
 	// ("" or e.g. "/claims"), see ParseBasePath and SetBasePath.
 	basePath string
@@ -327,6 +330,29 @@ func (s *Server) SetMissingTemplates(missing map[string]string) {
 	s.mu.Unlock()
 }
 
+// SetStaleTemplates records the template entries served from their last
+// good content (entry => details); nil or empty clears them.
+func (s *Server) SetStaleTemplates(stale map[string]app.StaleTemplate) {
+	s.mu.Lock()
+	s.staleTemplates = stale
+	s.mu.Unlock()
+}
+
+// StaleTemplates returns a copy of the template entries served from their
+// last good content.
+func (s *Server) StaleTemplates() map[string]app.StaleTemplate {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if len(s.staleTemplates) == 0 {
+		return nil
+	}
+	out := make(map[string]app.StaleTemplate, len(s.staleTemplates))
+	for k, v := range s.staleTemplates {
+		out[k] = v
+	}
+	return out
+}
+
 // MissingTemplates returns a copy of the template entries that could not be
 // fetched (entry => last error).
 func (s *Server) MissingTemplates() map[string]string {
@@ -405,6 +431,11 @@ func (s *Server) healthCheck(w http.ResponseWriter, r *http.Request) {
 	// reload keeps trying; /ready does not depend on them
 	if miss := s.MissingTemplates(); len(miss) > 0 {
 		body["missingTemplates"] = miss
+	}
+	// templates whose latest fetch failed but that loaded before: still in
+	// the catalog, served from their last good content (#167)
+	if stale := s.StaleTemplates(); len(stale) > 0 {
+		body["staleTemplates"] = stale
 	}
 	// templates without orderRoles and who may order them (#170), so the
 	// effect of AUTH_TEMPLATES_WITHOUT_ORDER_ROLES can be checked before and

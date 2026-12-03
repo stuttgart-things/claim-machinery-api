@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -136,13 +137,14 @@ func templateYAML(name string) string {
 func startServer(t *testing.T, profile string) (*api.Server, *app.ProfileLoader) {
 	t.Helper()
 	loader := app.NewProfileLoader()
-	templates, reg, sources, missing, err := loadMergedTemplates(loader, true, false, "", profile)
+	templates, reg, sources, missing, stale, err := loadMergedTemplates(loader, true, false, "", profile)
 	require.NoError(t, err)
 	server, err := api.NewServerWithTemplates(templates)
 	require.NoError(t, err)
 	server.SetFunctions(reg)
 	server.SetImportSources(sources)
 	server.SetMissingTemplates(missing)
+	server.SetStaleTemplates(stale)
 	return server, loader
 }
 
@@ -240,4 +242,186 @@ func TestReloadCatchUpKeepsLoadedTemplates(t *testing.T) {
 		return len(server.TemplateNames()) == 2 && server.MissingTemplates() == nil
 	}, 2*time.Second, 10*time.Millisecond)
 	assert.Equal(t, []string{"a", "b"}, server.TemplateNames())
+}
+
+// hashChecks counts the change check's requests; tests wait until the
+// watcher has taken its starting hash before they change a source.
+type hashChecks struct{ n atomic.Int32 }
+
+func (c *hashChecks) add(r *http.Request) {
+	if r.Header.Get("User-Agent") == hashUserAgent {
+		c.n.Add(1)
+	}
+}
+
+// waitTicks waits until the change check ran at least n more times.
+func (c *hashChecks) waitTicks(t *testing.T, n int32) {
+	t.Helper()
+	target := c.n.Load() + n
+	require.Eventually(t, func() bool { return c.n.Load() >= target }, 2*time.Second, 2*time.Millisecond)
+}
+
+// loaderRequests counts the profile loader's requests (not the change
+// check's) per path.
+type loaderRequests struct{ counts sync.Map }
+
+func (c *loaderRequests) add(r *http.Request) {
+	if r.Header.Get("User-Agent") != app.LoaderUserAgent {
+		return
+	}
+	n, _ := c.counts.LoadOrStore(r.URL.Path, new(atomic.Int32))
+	n.(*atomic.Int32).Add(1)
+}
+
+func (c *loaderRequests) get(path string) int32 {
+	n, ok := c.counts.Load(path)
+	if !ok {
+		return 0
+	}
+	return n.(*atomic.Int32).Load()
+}
+
+// A catch-up tick fetches only the missing entry: the loader sends no
+// request for a template that is loaded and healthy (#167 review). A
+// fallback to a full load on every tick fails this.
+func TestReloadCatchUpSkipsHealthyTemplates(t *testing.T) {
+	shortFetch(t)
+	var reqs loaderRequests
+	mux := http.NewServeMux()
+	mux.HandleFunc("/a.yaml", func(w http.ResponseWriter, r *http.Request) {
+		reqs.add(r)
+		_, _ = w.Write([]byte(templateYAML("a")))
+	})
+	mux.HandleFunc("/b.yaml", func(w http.ResponseWriter, r *http.Request) {
+		reqs.add(r)
+		http.Error(w, "slow down", http.StatusTooManyRequests)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	profile := filepath.Join(t.TempDir(), "profile.yaml")
+	writeFile(t, profile, "templates:\n  - "+srv.URL+"/a.yaml\n  - "+srv.URL+"/b.yaml\n")
+
+	server, loader := startServer(t, profile)
+	require.Equal(t, []string{"a"}, server.TemplateNames())
+	require.Equal(t, int32(1), reqs.get("/a.yaml"))
+	require.Equal(t, int32(1), reqs.get("/b.yaml"))
+
+	watch(t, server, loader, profile)
+	assert.Eventually(t, func() bool { return reqs.get("/b.yaml") >= 4 }, 2*time.Second, 5*time.Millisecond, "catch-up ticks fetch b")
+	assert.Equal(t, int32(1), reqs.get("/a.yaml"), "catch-up must not fetch the loaded template a")
+	assert.Equal(t, []string{"a"}, server.TemplateNames())
+}
+
+// A loaded template whose URL starts answering 404 stays in the catalog
+// from its last good content and shows up as stale: the final status
+// changes the profile hash, the full reload keeps the template and reports
+// it (#167). When the URL answers again it is fresh again.
+func TestReloadKeepsTemplateOnFinalError(t *testing.T) {
+	shortFetch(t)
+	var gone atomic.Bool
+	mux := http.NewServeMux()
+	mux.HandleFunc("/a.yaml", func(w http.ResponseWriter, r *http.Request) {
+		if gone.Load() {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(templateYAML("a")))
+	})
+	var checks hashChecks
+	mux.HandleFunc("/b.yaml", func(w http.ResponseWriter, r *http.Request) {
+		checks.add(r)
+		_, _ = w.Write([]byte(templateYAML("b")))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	profile := filepath.Join(t.TempDir(), "profile.yaml")
+	writeFile(t, profile, "templates:\n  - "+srv.URL+"/a.yaml\n  - "+srv.URL+"/b.yaml\n")
+
+	server, loader := startServer(t, profile)
+	require.Equal(t, []string{"a", "b"}, server.TemplateNames())
+	watch(t, server, loader, profile)
+	checks.waitTicks(t, 2) // starting hash taken
+
+	gone.Store(true)
+	assert.Eventually(t, func() bool { return server.StaleTemplates() != nil }, 2*time.Second, 10*time.Millisecond)
+	assert.Equal(t, []string{"a", "b"}, server.TemplateNames())
+	assert.Nil(t, server.MissingTemplates())
+	st := server.StaleTemplates()[srv.URL+"/a.yaml"]
+	assert.Equal(t, "a", st.Template)
+	assert.Contains(t, st.Error, "404")
+	assert.NotNil(t, st.NextTry)
+
+	// the hash stays the same while it answers 404: no reload, still stale
+	time.Sleep(50 * time.Millisecond)
+	assert.Equal(t, []string{"a", "b"}, server.TemplateNames())
+	assert.Contains(t, server.StaleTemplates(), srv.URL+"/a.yaml")
+
+	gone.Store(false)
+	assert.Eventually(t, func() bool { return server.StaleTemplates() == nil }, 2*time.Second, 10*time.Millisecond)
+	assert.Equal(t, []string{"a", "b"}, server.TemplateNames())
+}
+
+// One entry that answers 404 for good does not block change detection for
+// the rest of the profile: a changed template is loaded (#167 review).
+func TestReloadDetectsChangeDespiteFinalEntry(t *testing.T) {
+	shortFetch(t)
+	var name atomic.Value
+	name.Store("b")
+	mux := http.NewServeMux()
+	mux.HandleFunc("/gone.yaml", http.NotFound)
+	var checks hashChecks
+	mux.HandleFunc("/b.yaml", func(w http.ResponseWriter, r *http.Request) {
+		checks.add(r)
+		_, _ = w.Write([]byte(templateYAML(name.Load().(string))))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	profile := filepath.Join(t.TempDir(), "profile.yaml")
+	writeFile(t, profile, "templates:\n  - "+srv.URL+"/gone.yaml\n  - "+srv.URL+"/b.yaml\n")
+
+	server, loader := startServer(t, profile)
+	require.Equal(t, []string{"b"}, server.TemplateNames())
+	require.Contains(t, server.MissingTemplates()[srv.URL+"/gone.yaml"], "404")
+	watch(t, server, loader, profile)
+	checks.waitTicks(t, 2) // starting hash taken
+
+	name.Store("c")
+	assert.Eventually(t, func() bool {
+		names := server.TemplateNames()
+		return len(names) == 1 && names[0] == "c"
+	}, 2*time.Second, 10*time.Millisecond)
+	assert.Contains(t, server.MissingTemplates()[srv.URL+"/gone.yaml"], "404")
+}
+
+// A transient failure in the change check alone causes no reload: the
+// profile hash is "no change" for that tick (no reload loop on 429).
+func TestProfileHashTransientIsNoChange(t *testing.T) {
+	var status atomic.Int32
+	status.Store(http.StatusOK)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if c := int(status.Load()); c != http.StatusOK {
+			http.Error(w, "x", c)
+			return
+		}
+		_, _ = w.Write([]byte(templateYAML("a")))
+	}))
+	defer srv.Close()
+	profile := filepath.Join(t.TempDir(), "profile.yaml")
+	writeFile(t, profile, "templates:\n  - "+srv.URL+"/a.yaml\n")
+
+	ok200, ok := profileHash(profile)
+	require.True(t, ok)
+	for _, c := range []int{http.StatusTooManyRequests, http.StatusBadGateway} {
+		status.Store(int32(c))
+		_, ok = profileHash(profile)
+		assert.False(t, ok, "status %d", c)
+	}
+	status.Store(http.StatusNotFound)
+	h404, ok := profileHash(profile)
+	require.True(t, ok)
+	assert.NotEqual(t, ok200, h404)
+	status.Store(http.StatusOK)
+	again, ok := profileHash(profile)
+	require.True(t, ok)
+	assert.Equal(t, ok200, again)
 }
