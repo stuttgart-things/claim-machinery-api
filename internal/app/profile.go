@@ -351,9 +351,7 @@ func (l *ProfileLoader) loadTemplateEntries(ps *loadPass, p *profileYAML) ([]*cl
 				if stale == nil {
 					stale = make(map[string]StaleTemplate)
 				}
-				st := *r.stale
-				st.Template = tmpl.Metadata.Name
-				stale[e] = st
+				stale[e] = *r.stale
 			}
 		} else {
 			// Ensure local path exists

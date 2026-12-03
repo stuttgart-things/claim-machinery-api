@@ -347,6 +347,89 @@ func TestProfileLoaderFinalBackoffIgnoresTransientFailures(t *testing.T) {
 	assert.Equal(t, []string{entry}, l.Due())
 }
 
+// Only consecutive final errors lengthen the backoff: 404 -> 503 -> 404
+// waits the first level (FinalRetryBackoff) again, not the doubled one.
+func TestProfileLoaderFinalBackoffResetsAfterTransient(t *testing.T) {
+	shortRetry(t, 1)
+	setVar(t, &FinalRetryBackoff, time.Minute)
+	setVar(t, &FinalRetryBackoffMax, time.Hour)
+	statuses := []int{http.StatusNotFound, http.StatusServiceUnavailable, http.StatusNotFound}
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		i := int(calls.Add(1)) - 1
+		if i >= len(statuses) {
+			i = len(statuses) - 1
+		}
+		http.Error(w, "x", statuses[i])
+	}))
+	defer srv.Close()
+	entry := srv.URL + "/template.yaml"
+	profile := profileFor(t, entry)
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	l := NewProfileLoader()
+	l.now = func() time.Time { return now }
+
+	_, err := l.LoadMultipleProfiles(profile, true) // 404
+	require.NoError(t, err)
+	now = now.Add(time.Minute)
+	require.Equal(t, []string{entry}, l.Due())
+	_, err = l.LoadMultipleProfiles(profile, false) // 503
+	require.NoError(t, err)
+	require.Equal(t, []string{entry}, l.Due(), "transient: due at once")
+	results, err := l.LoadMultipleProfiles(profile, false) // 404
+	require.NoError(t, err)
+	require.Equal(t, int32(3), calls.Load())
+	assert.Contains(t, MissingTemplates(results)[entry], "next try after 2026-01-01T00:02:00Z")
+	now = now.Add(time.Minute - time.Second)
+	assert.Empty(t, l.Due())
+	now = now.Add(time.Second)
+	assert.Equal(t, []string{entry}, l.Due())
+}
+
+// A 200 whose body is not a template (e.g. an HTML error page) does not
+// replace the last good content: the template stays, reported stale with
+// the parse error; an entry that never loaded is missing with it (#167).
+func TestProfileLoaderUnparseableBodyKeepsLastGood(t *testing.T) {
+	shortRetry(t, 1)
+	setVar(t, &FinalRetryBackoff, time.Minute)
+	body := simpleTemplate(t)
+	var broken atomic.Bool
+	mux := http.NewServeMux()
+	mux.HandleFunc("/good.yaml", func(w http.ResponseWriter, r *http.Request) {
+		if broken.Load() {
+			_, _ = w.Write([]byte("<html><body>maintenance</body></html>"))
+			return
+		}
+		_, _ = w.Write(body)
+	})
+	mux.HandleFunc("/html.yaml", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("<html><body>maintenance</body></html>"))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	good, html := srv.URL+"/good.yaml", srv.URL+"/html.yaml"
+	profile := profileFor(t, good, html)
+	l := NewProfileLoader()
+
+	results, err := l.LoadMultipleProfiles(profile, true)
+	require.NoError(t, err)
+	require.Len(t, results[0].Templates, 1)
+	name := results[0].Templates[0].Metadata.Name
+	assert.Contains(t, results[0].Missing[html], "parse template")
+	assert.Contains(t, results[0].Missing[html], "final error")
+
+	broken.Store(true)
+	results, err = l.LoadMultipleProfiles(profile, true)
+	require.NoError(t, err)
+	require.Len(t, results[0].Templates, 1, "the last good template stays")
+	assert.Equal(t, name, results[0].Templates[0].Metadata.Name)
+	st := StaleTemplates(results)[good]
+	assert.Equal(t, name, st.Template)
+	assert.Contains(t, st.Error, "parse template")
+	assert.NotNil(t, st.NextTry)
+	assert.NotContains(t, results[0].Missing, good)
+}
+
 func TestTransient(t *testing.T) {
 	// a refused connection: dial a port nobody listens on
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

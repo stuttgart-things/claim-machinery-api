@@ -450,7 +450,11 @@ func watchProfilesForReload(stopCh <-chan struct{}, server *api.Server, loader *
 		case <-stopCh:
 			return
 		case <-ticker.C:
+			// new hashes are taken over only after a successful reload, so a
+			// change whose reload failed (e.g. a 429 on the profile) is
+			// detected and reloaded again on the next tick
 			changed := false
+			newHashes := make(map[string]string)
 			for _, p := range paths {
 				currentHash, ok := profileHash(p)
 				if !ok {
@@ -461,7 +465,7 @@ func watchProfilesForReload(stopCh <-chan struct{}, server *api.Server, loader *
 					continue
 				}
 				if currentHash != lastHashes[p] {
-					lastHashes[p] = currentHash
+					newHashes[p] = currentHash
 					changed = true
 				}
 			}
@@ -481,6 +485,9 @@ func watchProfilesForReload(stopCh <-chan struct{}, server *api.Server, loader *
 			if err != nil {
 				log.Printf("[auto-reload] reload failed: %v (keeping previous)", err)
 				continue
+			}
+			for p, h := range newHashes {
+				lastHashes[p] = h
 			}
 
 			server.UpdateTemplatesAndFunctions(templates, reg)

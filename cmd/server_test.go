@@ -425,3 +425,46 @@ func TestProfileHashTransientIsNoChange(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, ok200, again)
 }
+
+// A change whose reload fails (here: the templates directory is gone for a
+// while) is not lost: the hash is taken over only after a successful
+// reload, so the next tick reloads it (#167 review).
+func TestReloadRetriesChangeAfterFailedReload(t *testing.T) {
+	dir := t.TempDir()
+	tdir := filepath.Join(dir, "templates")
+	require.NoError(t, os.Mkdir(tdir, 0o755))
+	local := filepath.Join(dir, "b.yaml")
+	writeFile(t, local, templateYAML("b"))
+	profile := filepath.Join(dir, "profile.yaml")
+	writeFile(t, profile, "templates:\n  - "+local+"\n")
+
+	loader := app.NewProfileLoader()
+	templates, reg, sources, _, _, err := loadMergedTemplates(loader, true, true, tdir, profile)
+	require.NoError(t, err)
+	server, err := api.NewServerWithTemplates(templates)
+	require.NoError(t, err)
+	server.SetFunctions(reg)
+	server.SetImportSources(sources)
+
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		watchProfilesForReload(stop, server, loader, profile, true, tdir, 10*time.Millisecond)
+		close(done)
+	}()
+	defer func() { close(stop); <-done }()
+	time.Sleep(50 * time.Millisecond) // starting hash taken
+
+	// the change is detected while every reload fails
+	require.NoError(t, os.Rename(tdir, tdir+".off"))
+	writeFile(t, local, templateYAML("c"))
+	time.Sleep(100 * time.Millisecond)
+	require.Equal(t, []string{"b"}, server.TemplateNames())
+
+	// once the reload works again, the change is loaded
+	require.NoError(t, os.Rename(tdir+".off", tdir))
+	assert.Eventually(t, func() bool {
+		names := server.TemplateNames()
+		return len(names) == 1 && names[0] == "c"
+	}, 2*time.Second, 10*time.Millisecond)
+}

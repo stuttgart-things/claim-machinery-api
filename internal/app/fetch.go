@@ -170,7 +170,8 @@ type ProfileLoader struct {
 
 // entryState is what the loader remembers about one remote template entry.
 type entryState struct {
-	body          []byte    // last good content; nil if it never loaded
+	body          []byte    // last good content (parses as a template); nil if it never loaded
+	name          string    // metadata.name of body
 	err           error     // last fetch error; nil after a success
 	final         bool      // err is final (404, ...), see transient
 	finalFailures int       // consecutive final errors; a transient error or a success resets it
@@ -289,8 +290,18 @@ func (l *ProfileLoader) remote(ps *loadPass, e string) entryResult {
 		r.err = st.describe()
 	default:
 		body, err := fetchWithRetry(ps.ctx, e)
+		var name string
 		if err == nil {
-			*st = entryState{body: body}
+			// take a new body over only once it parses as a template: a 200
+			// with e.g. an HTML error page must not replace the last good one
+			if tmpl, perr := loadTemplateBytes(e, body); perr != nil {
+				err = fmt.Errorf("parse template: %w", perr)
+			} else {
+				name = tmpl.Metadata.Name
+			}
+		}
+		if err == nil {
+			*st = entryState{body: body, name: name}
 			r.body = body
 			break
 		}
@@ -312,7 +323,7 @@ func (l *ProfileLoader) remote(ps *loadPass, e string) entryResult {
 		}
 	}
 	if r.body != nil && st.err != nil {
-		r.stale = &StaleTemplate{Error: st.err.Error(), Since: st.failingSince, Served: staleServed}
+		r.stale = &StaleTemplate{Template: st.name, Error: st.err.Error(), Since: st.failingSince, Served: staleServed}
 		if st.final {
 			next := st.nextTry
 			r.stale.NextTry = &next
