@@ -1,3 +1,10 @@
+## [0.44.1](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.44.0...v0.44.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **profiles:** retry and catch up on missing templates, keep loaded ones on errors, show both in /health ([#167](https://github.com/stuttgart-things/claim-machinery-api/issues/167)) ([#177](https://github.com/stuttgart-things/claim-machinery-api/issues/177)) ([be918eb](https://github.com/stuttgart-things/claim-machinery-api/commit/be918eb5ec869a0156f86e380254de0f3d12b708)), closes [#176](https://github.com/stuttgart-things/claim-machinery-api/issues/176)
+
 # [0.44.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.43.0...v0.44.0) (2026-12-03)
 
 
