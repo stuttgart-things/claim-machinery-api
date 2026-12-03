@@ -74,25 +74,25 @@ dagger call -m .dagger lint \
 ---
 
 ### `test`
-Run `go test` with configurable `goVersion` and `testArg`. Returns the raw output as a string.
+Run `go test` with configurable `goVersion`, `testArg` and `kclVersion` in a Go container with the kcl CLI installed (default `0.13.2`, the version of the runtime image), so the tests that render from an OCI source run too; without kcl they are skipped (`rendertest.RequireKCL`). The kcl archive is downloaded from the kcl-lang/cli GitHub release and checked against that release's `cli_<version>_checksums.txt` with `sha256sum -c` before it is extracted; a missing entry or a mismatch fails the run. CI runs it on every PR (`build-test.yaml`, #164). Returns the raw output as a string.
 
 **Usage:**
 ```bash
 dagger call -m .dagger test \
   --src . \
-  --go-version 1.24.4 \
+  --go-version 1.27.3 \
   --test-arg "./..." \
   --progress plain
 ```
 
 ### `test-report`
-Run `go test` and export the output as a file (useful for CI artifacts).
+Run `go test` like `test` and export the output as a file, also when tests fail (it ends with `exit status: <n>`; useful for CI artifacts).
 
 **Usage:**
 ```bash
 dagger call -m .dagger test-report \
   --src . \
-  --go-version 1.24.4 \
+  --go-version 1.27.3 \
   --test-arg "./..." \
   export --path=/tmp/test-output.txt \
   --progress plain
