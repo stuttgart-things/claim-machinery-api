@@ -25,5 +25,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Self-test of the entry parser
+        run: python3 hack/check-profile-pins.py --self-test
+
       - name: Check template pins
         run: python3 hack/check-profile-pins.py

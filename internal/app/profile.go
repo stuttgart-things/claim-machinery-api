@@ -7,6 +7,8 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"reflect"
+	"sort"
 	"strings"
 
 	"github.com/stuttgart-things/claim-machinery-api/internal/claimtemplate"
@@ -18,8 +20,8 @@ import (
 // Support both "templates" and the common misspelling "tenplates".
 type profileYAML struct {
 	Name      string                  `yaml:"name,omitempty"`
-	Templates []string                `yaml:"templates"`
-	Tenplates []string                `yaml:"tenplates"`
+	Templates []TemplateEntry         `yaml:"templates"`
+	Tenplates []TemplateEntry         `yaml:"tenplates"`
 	Functions []functions.FunctionDef `yaml:"functions,omitempty"`
 }
 
@@ -36,6 +38,17 @@ type ProfileResult struct {
 	// Stale lists the template entries served from their last good content
 	// because the latest fetch failed (entry => details), see StaleTemplates.
 	Stale map[string]StaleTemplate
+	// Refused lists the templates whose deployment profiles are invalid
+	// (metadata.name => reason, #180). Their entry is in Missing as well;
+	// the server serves no template of that name from any source, so a
+	// template never goes out without the profiles meant to narrow it.
+	Refused map[string]string
+	// Unresolved lists the entries with deployment profiles that failed
+	// before their template's name was ever known (entry => reason, #180),
+	// e.g. a URL that never loaded. Any template could be theirs, so while
+	// one is unresolved only templates narrowed by deployment profiles are
+	// served (FilterRefused).
+	Unresolved map[string]string
 }
 
 // LoadProfileWithFunctions loads templates and functions from a profile file.
@@ -55,7 +68,8 @@ func (l *ProfileLoader) loadProfile(ps *loadPass, profilePath string) (*ProfileR
 	}
 
 	profileName := resolveProfileName(p, profilePath)
-	templates, sources, missing, stale := l.loadTemplateEntries(ps, p)
+	lr := l.loadTemplateEntries(ps, p)
+	templates := lr.templates
 
 	// Tag every template with the profile name
 	for _, t := range templates {
@@ -63,13 +77,93 @@ func (l *ProfileLoader) loadProfile(ps *loadPass, profilePath string) (*ProfileR
 	}
 
 	return &ProfileResult{
-		Name:      profileName,
-		Templates: templates,
-		Sources:   sources,
-		Functions: functions.NewRegistry(p.Functions),
-		Missing:   missing,
-		Stale:     stale,
+		Name:       profileName,
+		Templates:  templates,
+		Sources:    lr.sources,
+		Functions:  functions.NewRegistry(p.Functions),
+		Missing:    lr.missing,
+		Stale:      lr.stale,
+		Refused:    lr.refused,
+		Unresolved: lr.unresolved,
 	}, nil
+}
+
+// WithheldTemplate is a template not served because of deployment
+// profiles (#180); /health lists it under withheldTemplates.
+type WithheldTemplate struct {
+	// Reason is "refused" (its name was refused: a failed entry with
+	// deployment profiles, or copies with different ones) or "unresolved"
+	// (an entry with deployment profiles failed before its template's name
+	// was known, so every template without deployment profiles is held).
+	Reason string `json:"reason"`
+	// Detail says which entry and why.
+	Detail string `json:"detail"`
+}
+
+// Reasons of WithheldTemplate.
+const (
+	WithheldRefused    = "refused"
+	WithheldUnresolved = "unresolved"
+)
+
+// FilterRefused removes from templates (all sources merged) what the
+// profiles refused (#180), so no copy of a refused template is served
+// without the deployment profiles meant to narrow it:
+//   - a template whose name a profile refused, from any source;
+//   - while an entry with deployment profiles is unresolved (its name never
+//     known), every template without deployment profiles: any of them could
+//     be the one it narrows. This is the closed choice; it lasts until the
+//     entry's source was read once (a later failure refuses by the name read
+//     then, and by `name:`). A `name:` is refused right away, but does not
+//     end the unresolved state before the source was read: it may be a typo.
+//     Templates with deployment profiles from other entries are served
+//     meanwhile, with those entries' pins.
+//
+// It returns the kept templates and the withheld ones (name => why).
+func FilterRefused(templates []*claimtemplate.ClaimTemplate, results []*ProfileResult) ([]*claimtemplate.ClaimTemplate, map[string]WithheldTemplate) {
+	refused := RefusedTemplates(results)
+	var unresolved []string
+	for _, r := range results {
+		for e := range r.Unresolved {
+			unresolved = append(unresolved, e)
+		}
+	}
+	sort.Strings(unresolved)
+	var kept []*claimtemplate.ClaimTemplate
+	var withheld map[string]WithheldTemplate
+	hold := func(name string, w WithheldTemplate) {
+		if withheld == nil {
+			withheld = make(map[string]WithheldTemplate)
+		}
+		withheld[name] = w
+	}
+	for _, t := range templates {
+		if why, ok := refused[t.Metadata.Name]; ok {
+			hold(t.Metadata.Name, WithheldTemplate{Reason: WithheldRefused, Detail: why})
+			continue
+		}
+		if len(unresolved) > 0 && !t.DeploymentProfiles {
+			hold(t.Metadata.Name, WithheldTemplate{Reason: WithheldUnresolved, Detail: "entries with deployment profiles whose template name is unknown: " + strings.Join(unresolved, ", ")})
+			continue
+		}
+		kept = append(kept, t)
+	}
+	return kept, withheld
+}
+
+// RefusedTemplates merges the Refused entries of several profile results
+// (metadata.name => reason). It returns nil when none was refused.
+func RefusedTemplates(results []*ProfileResult) map[string]string {
+	var out map[string]string
+	for _, r := range results {
+		for n, why := range r.Refused {
+			if out == nil {
+				out = make(map[string]string)
+			}
+			out[n] = why
+		}
+	}
+	return out
 }
 
 // StaleTemplates merges the Stale entries of several profile results. It
@@ -113,7 +207,9 @@ func LoadMultipleProfiles(profilePaths string) ([]*ProfileResult, error) {
 }
 
 // MergeProfileResults merges multiple ProfileResults into consolidated templates, sources, and functions.
-// Duplicate function names across profiles cause an error.
+// Duplicate function names across profiles cause an error. Copies of one
+// template are merged by MergeTemplate; two copies with different
+// deployment profiles add the name to the later result's Refused.
 func MergeProfileResults(results []*ProfileResult) ([]*claimtemplate.ClaimTemplate, *functions.Registry, map[string]string, error) {
 	merged := make(map[string]*claimtemplate.ClaimTemplate)
 	importSources := make(map[string]string)
@@ -122,8 +218,15 @@ func MergeProfileResults(results []*ProfileResult) ([]*claimtemplate.ClaimTempla
 
 	for _, r := range results {
 		for i, t := range r.Templates {
-			merged[t.Metadata.Name] = t
-			if i < len(r.Sources) {
+			replaced, conflict := MergeTemplate(merged, t)
+			if conflict != "" {
+				// FilterRefused withholds the name from every source
+				if r.Refused == nil {
+					r.Refused = make(map[string]string)
+				}
+				r.Refused[t.Metadata.Name] = conflict
+			}
+			if replaced && i < len(r.Sources) {
 				importSources[t.Metadata.Name] = r.Sources[i]
 			}
 		}
@@ -144,6 +247,32 @@ func MergeProfileResults(results []*ProfileResult) ([]*claimtemplate.ClaimTempla
 	}
 
 	return templates, functions.NewRegistry(allFuncDefs), importSources, nil
+}
+
+// MergeTemplate puts t into merged under its metadata.name, by the rule
+// for two copies of one template (#180), and reports whether t was taken:
+//   - a copy with deployment profiles is never replaced by one without:
+//     the pinned copy stays (closed), with a warning;
+//   - two copies with different deployment profiles: conflict (the name is
+//     to be refused, the reason returned);
+//   - otherwise the later copy wins, as before.
+func MergeTemplate(merged map[string]*claimtemplate.ClaimTemplate, t *claimtemplate.ClaimTemplate) (bool, string) {
+	prev := merged[t.Metadata.Name]
+	switch {
+	case prev == nil || !prev.DeploymentProfiles:
+		merged[t.Metadata.Name] = t
+		return true, ""
+	case !t.DeploymentProfiles:
+		log.Printf("⚠️  template %s: a later copy without deployment profiles (profile %q) is ignored, the one with them (profile %q) stays", t.Metadata.Name, t.Metadata.Profile, prev.Metadata.Profile)
+		return false, ""
+	case !reflect.DeepEqual(prev.Spec.Profiles, t.Spec.Profiles):
+		why := fmt.Sprintf("two copies with different deployment profiles (profiles %q and %q)", prev.Metadata.Profile, t.Metadata.Profile)
+		log.Printf("⚠️  template %s: %s: refused", t.Metadata.Name, why)
+		return false, why
+	default:
+		merged[t.Metadata.Name] = t
+		return true, ""
+	}
 }
 
 // SplitProfilePaths splits a colon-separated list of profile paths.
@@ -260,8 +389,8 @@ func LoadTemplatesFromProfile(profilePath string) ([]*claimtemplate.ClaimTemplat
 		return nil, nil, err
 	}
 
-	templates, sources, _, _ := l.loadTemplateEntries(ps, p)
-	return templates, sources, nil
+	lr := l.loadTemplateEntries(ps, p)
+	return lr.templates, lr.sources, nil
 }
 
 // parseProfile reads and parses a profile YAML from a local path or URL.
@@ -289,8 +418,10 @@ func parseProfile(ctx context.Context, profilePath string) (*profileYAML, error)
 	return &p, nil
 }
 
-// ProfileTemplateEntries returns the template entries (local paths or URLs)
-// listed in a profile, without loading them.
+// ProfileTemplateEntries returns the sources (local paths or URLs) of the
+// template entries listed in a profile, without loading them. Deployment
+// profiles are part of the profile file itself, so a change to them changes
+// the profile's own hash (#180).
 func ProfileTemplateEntries(profilePath string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), FetchBudget)
 	defer cancel()
@@ -298,18 +429,35 @@ func ProfileTemplateEntries(profilePath string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return profileEntries(p), nil
+	var sources []string
+	for _, e := range profileEntries(p) {
+		if e.Source != "" {
+			sources = append(sources, e.Source)
+		}
+	}
+	return sources, nil
 }
 
-// profileEntries returns the non-empty template entries of a parsed profile.
-func profileEntries(p *profileYAML) []string {
-	var entries []string
-	for _, e := range append(append([]string{}, p.Templates...), p.Tenplates...) {
-		if e = strings.TrimSpace(e); e != "" {
+// profileEntries returns the template entries of a parsed profile, without
+// empty plain strings; an entry that failed to parse is kept (with Err).
+func profileEntries(p *profileYAML) []TemplateEntry {
+	var entries []TemplateEntry
+	for _, e := range append(append([]TemplateEntry{}, p.Templates...), p.Tenplates...) {
+		if e.Source != "" || e.Err != nil {
 			entries = append(entries, e)
 		}
 	}
 	return entries
+}
+
+// entriesResult is what loadTemplateEntries returns.
+type entriesResult struct {
+	templates  []*claimtemplate.ClaimTemplate
+	sources    []string
+	missing    map[string]string
+	stale      map[string]StaleTemplate
+	refused    map[string]string
+	unresolved map[string]string
 }
 
 // loadTemplateEntries resolves template entries (local or remote) from a parsed
@@ -318,59 +466,140 @@ func profileEntries(p *profileYAML) []string {
 // fetch them again (#167). Remote entries go through l.remote: in a catch-up
 // pass only the failed ones are fetched, and a template loaded before stays,
 // from its last good content, when its fetch fails (returned in stale).
-func (l *ProfileLoader) loadTemplateEntries(ps *loadPass, p *profileYAML) ([]*claimtemplate.ClaimTemplate, []string, map[string]string, map[string]StaleTemplate) {
-	entries := profileEntries(p)
-
-	var (
-		out     []*claimtemplate.ClaimTemplate
-		sources []string
-		missing map[string]string
-		stale   map[string]StaleTemplate
-	)
+//
+// An entry with deployment profiles (#180) gets them in place of the
+// template's spec.profiles. When such an entry fails for any reason (it
+// does not parse, its source cannot be fetched or loaded, its profiles are
+// invalid) it is skipped and in missing, and its template's name is in
+// refused, so that no other source serves the template without them. The
+// name comes from the template itself (read leniently, also when it is
+// invalid) or from the last time the source was read; when it was never
+// known, the entry is in unresolved (see FilterRefused).
+func (l *ProfileLoader) loadTemplateEntries(ps *loadPass, p *profileYAML) entriesResult {
+	var res entriesResult
 	skip := func(e string, err error) {
-		if missing == nil {
-			missing = make(map[string]string)
+		if res.missing == nil {
+			res.missing = make(map[string]string)
 		}
-		missing[e] = err.Error()
+		res.missing[e] = err.Error()
+	}
+	// fail skips an entry; one with deployment profiles also refuses its
+	// template's name, or is unresolved without one
+	fail := func(entry TemplateEntry, err error) {
+		skip(entry.key(), err)
+		if !entry.narrows() {
+			return
+		}
+		// the declared name, and the name last read from the source: only
+		// that one is certain. Until the source was read once, a declared
+		// name may be a typo, so the entry is unresolved as well.
+		if res.refused == nil {
+			res.refused = make(map[string]string)
+		}
+		if entry.Name != "" {
+			res.refused[entry.Name] = fmt.Sprintf("%s: %v", entry.key(), err)
+		}
+		if n := l.names[entry.Source]; entry.Source != "" && n != "" {
+			res.refused[n] = fmt.Sprintf("%s: %v", entry.key(), err)
+			return
+		}
+		if res.unresolved == nil {
+			res.unresolved = make(map[string]string)
+		}
+		res.unresolved[entry.key()] = err.Error()
+		res.missing[entry.key()] += " (template name unknown: only templates with deployment profiles are served until it loads)"
 	}
 
-	for _, e := range entries {
+	for _, entry := range profileEntries(p) {
+		e := entry.Source
+		if e != "" {
+			ps.named[e] = true
+		}
+		if entry.Err != nil {
+			// learn the template's name from the source, if readable, to
+			// refuse it
+			if e != "" {
+				l.readName(ps, e)
+			}
+			log.Printf("⚠️  skip template entry %s: %v", entry.key(), entry.Err)
+			fail(entry, entry.Err)
+			continue
+		}
 		var (
-			tmpl *claimtemplate.ClaimTemplate
-			err  error
+			tmpl     *claimtemplate.ClaimTemplate
+			err      error
+			stalePtr *StaleTemplate
 		)
 		if isRemote(e) {
 			r := l.remote(ps, e)
 			if r.err != nil {
 				log.Printf("⚠️  skip unreachable URL %s: %v", e, r.err)
-				skip(e, r.err)
+				fail(entry, r.err)
 				continue
 			}
 			tmpl, err = loadTemplateBytes(e, r.body)
-			if err == nil && r.stale != nil {
-				if stale == nil {
-					stale = make(map[string]StaleTemplate)
-				}
-				stale[e] = *r.stale
-			}
+			stalePtr = r.stale
 		} else {
-			// Ensure local path exists
-			if _, serr := os.Stat(e); serr != nil {
-				log.Printf("⚠️  missing local template %s: %v (skipping)", e, serr)
-				skip(e, serr)
+			body, rerr := os.ReadFile(e)
+			if rerr != nil {
+				log.Printf("⚠️  missing local template %s: %v (skipping)", e, rerr)
+				fail(entry, rerr)
 				continue
+			}
+			if n := rawName(body); n != "" {
+				l.names[e] = n
 			}
 			tmpl, err = claimtemplate.LoadClaimTemplate(e)
 		}
 		if err != nil {
 			log.Printf("⚠️  failed to load template %s: %v (skipping)", e, err)
+			if entry.narrows() {
+				// a plain entry keeps the behaviour before #180: only
+				// logged (invalid templates are in /health invalidTemplates)
+				fail(entry, err)
+			}
 			continue
 		}
-		out = append(out, tmpl)
-		sources = append(sources, e)
+		l.names[e] = tmpl.Metadata.Name
+		if entry.Name != "" && entry.Name != tmpl.Metadata.Name {
+			merr := fmt.Errorf("template %s does not have the name the entry declares (name: %s)", tmpl.Metadata.Name, entry.Name)
+			log.Printf("⚠️  refuse template %s: %v (not served)", e, merr)
+			fail(entry, merr)
+			continue
+		}
+		if perr := entry.applyProfiles(tmpl); perr != nil {
+			log.Printf("⚠️  refuse template %s: %v (not served)", e, perr)
+			fail(entry, perr)
+			continue
+		}
+		if tmpl.DeploymentProfiles {
+			log.Printf("template %s (%s): %d deployment profile(s) replace its spec.profiles", tmpl.Metadata.Name, e, len(entry.Profiles))
+		}
+		if stalePtr != nil {
+			if res.stale == nil {
+				res.stale = make(map[string]StaleTemplate)
+			}
+			res.stale[e] = *stalePtr
+		}
+		res.templates = append(res.templates, tmpl)
+		res.sources = append(res.sources, e)
 	}
+	return res
+}
 
-	return out, sources, missing, stale
+// readName reads source only to learn its template's name (into l.names),
+// for an entry that failed to parse: a remote source through l.remote (no
+// second fetch in the pass), a local one from disk.
+func (l *ProfileLoader) readName(ps *loadPass, source string) {
+	if isRemote(source) {
+		_ = l.remote(ps, source)
+		return
+	}
+	if body, err := os.ReadFile(source); err == nil {
+		if n := rawName(body); n != "" {
+			l.names[source] = n
+		}
+	}
 }
 
 // loadTemplateBytes parses a fetched template through a temp file, so it

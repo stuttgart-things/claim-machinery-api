@@ -40,6 +40,8 @@ spec:
 | `source` | string | ✅ | OCI registry path for KCL module (e.g., `oci://ghcr.io/org/module`) |
 | `tag` | string | ❌ | Version tag for the OCI module |
 | `parameters` | array[Parameter] | ❌ | Template parameter definitions |
+| `orderRoles` | array[string] | ❌ | Roles of which the orderer needs one (with order auth) |
+| `profiles` | array[RoleProfile] | ❌ | Role profiles narrowing the form per role; a profile file entry can replace them (see [Role Profiles from the Profile File](#role-profiles-from-the-profile-file-180)) |
 
 ## Parameter Fields
 
@@ -195,6 +197,96 @@ For enum parameters, enable random selection from available options:
 - CLI tools add "🎲 Random" as first option in dropdown
 - When selected, a random value from enum list is chosen
 - Useful for load distribution, testing, or when specific choice doesn't matter
+
+### Role Profiles from the Profile File (#180)
+
+Role profiles (`spec.profiles`, see the README's *Role profiles*) narrow a
+template's form per role. The values they pin (a cluster name, the GitOps
+path orders go to, a provider config) usually belong to one deployment, not
+to the shared module the template comes from. A deployment can therefore
+attach profiles to a template entry in its profile file
+(`TEMPLATE_PROFILE_PATH`), and the module template stays generic.
+
+A template entry is either a plain string (a local path or URL, as before)
+or an object with `source`, `profiles` and, recommended, `name`:
+
+```yaml
+templates:
+  - https://example.com/templates/volumeclaim.yaml      # plain: the template's own spec.profiles
+  - source: https://example.com/templates/bucket.yaml   # object form
+    name: minio-bucket                                  # recommended: the template's metadata.name
+    profiles:
+      - roles: [developer]
+        parameters:
+          management_cluster: {enum: [cluster-a], default: cluster-a}
+          source_path: {pattern: "^orders/dev-[a-z0-9-]+\\.yaml$"}
+      - roles: ["*"]
+        parameters:
+          management_cluster: {fixed: cluster-a}
+```
+
+**Semantics:**
+- **`name` (optional, recommended)** is the `metadata.name` the template must
+  have. When the entry fails, that name is refused. Once the source was read
+  once, a failure refuses only that name (and the name read), instead of the
+  entry being *unresolved* (see below). Before the first read, a declared
+  name may be a typo: the entry is refused under that name *and* unresolved.
+  A template with another name is refused (both names).
+- **Replace, no merge.** The entry's `profiles` replace the template's own
+  `spec.profiles` completely. They apply in the list, the detail, orders
+  (API, order as PR, UI) and `whoami` exactly like profiles in the template.
+- An object entry without `profiles` (or with an empty list) keeps the
+  template's own `spec.profiles`; it cannot remove them.
+- **Same validation as in the template.** Every rule of `spec.profiles`
+  applies (only narrow, known parameters, roles set, nothing after `"*"`).
+  The object form is read strictly: an unknown key (e.g. `profile:`,
+  `paramters:`, `enumm:`) is an error, never a silently dropped limit.
+- **A failed entry is not served, fail-closed.** An entry with profiles
+  that fails for any reason (it does not parse, e.g. an unknown key; its
+  source cannot be fetched or read; the template does not load, e.g. its
+  own `spec.profiles` are invalid; its deployment profiles are invalid) is
+  logged and listed under `missingTemplates` in `GET /health`, and its
+  template is served from **no** source: not from the templates directory,
+  not from another profile, not from another entry, even one that pins it
+  validly. A template never goes out without the profiles meant to narrow
+  it. The other entries load as usual.
+  - The template's name is read from the source itself (also when the
+    template is invalid) or remembered from the last time the source was
+    read.
+  - When the name was never known and the entry has no `name` (a URL whose
+    first fetch fails, a local file that is missing since the start), any
+    template could be the one the entry narrows: the entry is *unresolved*.
+    Until it loads once, only templates with deployment profiles are served;
+    every other template is withheld. This is deliberately closed: one such
+    entry empties the rest of the catalog until its source loads once.
+  - Templates with deployment profiles from *other* entries are served
+    meanwhile, with those entries' pins. If the unresolved entry was meant
+    for one of them with different pins, that copy is served with the other
+    entry's pins (narrowed, but not as this entry intended) until the entry
+    loads; with `name` set, its name is refused right away and this cannot
+    happen.
+  - Deployment profiles do not rescue a template whose own `spec.profiles`
+    are invalid: it stays refused (and in `invalidTemplates`).
+  - `GET /health` lists every withheld template under `withheldTemplates`
+    (name => `reason` `refused` or `unresolved`, and `detail`).
+- **Copies of one template.** A copy with deployment profiles is never
+  replaced by one without (from a later profile, e.g.
+  `TEMPLATE_PROFILE_PATH=deploy.yaml:base.yaml`, a later plain entry or the
+  templates directory): the pinned copy is served and a warning logged. Two
+  copies with different deployment profiles refuse the name. The profiles
+  are compared exactly: `parameters: {}` versus no `parameters`, another
+  order of `roles`, or `1` versus `"1"` count as different and refuse the
+  name. Give each template one entry.
+- **Startup with a remote profile pending.** While a configured remote
+  profile could not be fetched yet at start (`/ready` answers 503), the
+  catalog is empty, also without the templates directory: the profile may
+  pin some of its templates, which is not known yet.
+- `GET /health` lists the served templates whose profiles come from the
+  profile file under `templatesWithDeploymentProfiles` (sorted names); the
+  log says the same at start and after every reload.
+- **Auto-reload.** The profiles are part of the profile file, so changing
+  them is a profile change: the next reload tick picks it up, like a change
+  of the template list.
 
 ## Complete Example Template
 
@@ -431,6 +523,7 @@ Always add:
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 0.5.0 | 2026-12-06 | Profile file entries in object form `{source, profiles}`: deployment profiles replace `spec.profiles` (#180) |
 | 0.4.0 | 2026-11-11 | Added `showWhen` and `enumWhen`; API validates parameters (400 with fields) (#135) |
 | 0.3.0 | 2026-03-19 | Added `profile` metadata field for multi-profile support |
 | 0.2.0 | 2026-01-25 | Added `hidden` and `allowRandom` fields |

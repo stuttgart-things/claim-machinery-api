@@ -49,6 +49,9 @@ type Server struct {
 	// staleTemplates are the template entries served from their last good
 	// content because the latest fetch failed (entry => details, #167).
 	staleTemplates map[string]app.StaleTemplate
+	// withheldTemplates are the templates not served because of deployment
+	// profiles (name => why, #180); /health shows them.
+	withheldTemplates map[string]app.WithheldTemplate
 	// basePath is the prefix the UI answers under behind sthings-portal
 	// ("" or e.g. "/claims"), see ParseBasePath and SetBasePath.
 	basePath string
@@ -283,6 +286,12 @@ func (s *Server) TemplateNames() []string {
 	return names
 }
 
+// Template returns the loaded template of that name as stored (not a
+// caller's view), or nil.
+func (s *Server) Template(name string) *claimtemplate.ClaimTemplate {
+	return s.getTemplateMap()[name]
+}
+
 // SetImportSources records where each template was imported from (file path or URL).
 func (s *Server) SetImportSources(sources map[string]string) {
 	s.mu.Lock()
@@ -338,6 +347,29 @@ func (s *Server) SetStaleTemplates(stale map[string]app.StaleTemplate) {
 	s.mu.Unlock()
 }
 
+// SetWithheldTemplates records the templates not served because of
+// deployment profiles (name => why); nil or empty clears them.
+func (s *Server) SetWithheldTemplates(w map[string]app.WithheldTemplate) {
+	s.mu.Lock()
+	s.withheldTemplates = w
+	s.mu.Unlock()
+}
+
+// WithheldTemplates returns a copy of the templates not served because of
+// deployment profiles (#180).
+func (s *Server) WithheldTemplates() map[string]app.WithheldTemplate {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if len(s.withheldTemplates) == 0 {
+		return nil
+	}
+	out := make(map[string]app.WithheldTemplate, len(s.withheldTemplates))
+	for k, v := range s.withheldTemplates {
+		out[k] = v
+	}
+	return out
+}
+
 // StaleTemplates returns a copy of the template entries served from their
 // last good content.
 func (s *Server) StaleTemplates() map[string]app.StaleTemplate {
@@ -378,6 +410,27 @@ func (s *Server) TemplatesWithoutOrderRoles() []string {
 		}
 	}
 	return out
+}
+
+// TemplatesWithDeploymentProfiles returns the sorted names of the loaded
+// templates whose spec.profiles come from the deployment's profile file
+// instead of the template (#180).
+func (s *Server) TemplatesWithDeploymentProfiles() []string {
+	var out []string
+	for _, t := range s.sortedTemplates() {
+		if t.DeploymentProfiles {
+			out = append(out, t.Metadata.Name)
+		}
+	}
+	return out
+}
+
+// LogTemplatesWithDeploymentProfiles logs the templates whose role profiles
+// come from the profile file (#180), at start and after every reload.
+func (s *Server) LogTemplatesWithDeploymentProfiles() {
+	if names := s.TemplatesWithDeploymentProfiles(); len(names) > 0 {
+		log.Printf("[profiles] templates with deployment profiles (replacing spec.profiles): %s", strings.Join(names, ", "))
+	}
 }
 
 // withoutOrderRolesMode is who may order a template without orderRoles,
@@ -436,6 +489,17 @@ func (s *Server) healthCheck(w http.ResponseWriter, r *http.Request) {
 	// the catalog, served from their last good content (#167)
 	if stale := s.StaleTemplates(); len(stale) > 0 {
 		body["staleTemplates"] = stale
+	}
+	// templates whose role profiles come from the deployment's profile
+	// file and replace their spec.profiles (#180); one whose deployment
+	// profiles are invalid is not served and is under missingTemplates
+	if names := s.TemplatesWithDeploymentProfiles(); len(names) > 0 {
+		body["templatesWithDeploymentProfiles"] = names
+	}
+	// templates not served because of deployment profiles (#180): refused
+	// by name, or held while an entry's template name is unknown
+	if w := s.WithheldTemplates(); len(w) > 0 {
+		body["withheldTemplates"] = w
 	}
 	// templates without orderRoles and who may order them (#170), so the
 	// effect of AUTH_TEMPLATES_WITHOUT_ORDER_ROLES can be checked before and
