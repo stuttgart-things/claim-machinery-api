@@ -36,6 +36,8 @@ type TemplateEntry struct {
 	// missing, instead of failing the whole profile: an entry with a typo
 	// in its profiles must never be served without them.
 	Err error
+	// Line is the entry's line in the profile file, for messages.
+	Line int
 }
 
 // entryObject is the object form of a TemplateEntry.
@@ -50,7 +52,7 @@ type entryObject struct {
 // with less narrowing than intended. Errors are kept in Err, not returned,
 // so one broken entry does not stop the others from loading.
 func (e *TemplateEntry) UnmarshalYAML(n *yaml.Node) error {
-	*e = TemplateEntry{}
+	*e = TemplateEntry{Line: n.Line}
 	switch n.Kind {
 	case yaml.ScalarNode:
 		var s string
@@ -76,13 +78,13 @@ func (e *TemplateEntry) UnmarshalYAML(n *yaml.Node) error {
 			var loose entryObject
 			_ = n.Decode(&loose)
 			e.Source = strings.TrimSpace(loose.Source)
-			e.Err = fmt.Errorf("invalid template entry: %w", err)
+			e.Err = fmt.Errorf("invalid template entry (line %d): %w", n.Line, err)
 			return nil
 		}
 		e.Source = strings.TrimSpace(obj.Source)
 		e.Profiles = obj.Profiles
 		if e.Source == "" {
-			e.Err = fmt.Errorf("invalid template entry: source is missing")
+			e.Err = fmt.Errorf("invalid template entry (line %d): source is missing", n.Line)
 		}
 		return nil
 	default:
@@ -91,13 +93,34 @@ func (e *TemplateEntry) UnmarshalYAML(n *yaml.Node) error {
 	}
 }
 
-// key is how the entry is named in Missing: its source, or its position
-// when it has none.
-func (e TemplateEntry) key(i int) string {
+// key is how the entry is named in Missing: its source, or its line in the
+// profile file when it has none.
+func (e TemplateEntry) key() string {
 	if e.Source != "" {
 		return e.Source
 	}
-	return fmt.Sprintf("templates[%d]", i)
+	return fmt.Sprintf("template entry at line %d", e.Line)
+}
+
+// narrows reports whether the entry is meant to narrow its template with
+// deployment profiles: it has some, or it failed to parse (and may have
+// had some). A failure of such an entry must refuse the template's name.
+func (e TemplateEntry) narrows() bool {
+	return len(e.Profiles) > 0 || e.Err != nil
+}
+
+// rawName is metadata.name of a template body, read leniently (also from a
+// template that is invalid otherwise), or "".
+func rawName(body []byte) string {
+	var t struct {
+		Metadata struct {
+			Name string `yaml:"name"`
+		} `yaml:"metadata"`
+	}
+	if yaml.Unmarshal(body, &t) != nil {
+		return ""
+	}
+	return strings.TrimSpace(t.Metadata.Name)
 }
 
 // applyProfiles replaces tmpl's spec.profiles with the entry's deployment

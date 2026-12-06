@@ -165,7 +165,11 @@ func fetchOnce(ctx context.Context, u string) ([]byte, error) {
 type ProfileLoader struct {
 	mu      sync.Mutex
 	entries map[string]*entryState
-	now     func() time.Time
+	// names is the last metadata.name read from each template source,
+	// local or remote, also from a body that failed to load (#180): when an
+	// entry with deployment profiles fails later, its name is refused.
+	names map[string]string
+	now   func() time.Time
 }
 
 // entryState is what the loader remembers about one remote template entry.
@@ -200,7 +204,7 @@ const staleServed = "last good content"
 
 // NewProfileLoader returns a loader without remembered entries.
 func NewProfileLoader() *ProfileLoader {
-	return &ProfileLoader{entries: make(map[string]*entryState), now: time.Now}
+	return &ProfileLoader{entries: make(map[string]*entryState), names: make(map[string]string), now: time.Now}
 }
 
 // loadPass is one load of all profiles: its budget and, per remote entry, the
@@ -210,6 +214,8 @@ type loadPass struct {
 	cancel context.CancelFunc
 	full   bool
 	seen   map[string]entryResult
+	// named are the template sources the profiles of this pass name
+	named map[string]bool
 }
 
 type entryResult struct {
@@ -220,7 +226,7 @@ type entryResult struct {
 
 func (l *ProfileLoader) newPass(full bool) *loadPass {
 	ctx, cancel := context.WithTimeout(context.Background(), FetchBudget)
-	return &loadPass{ctx: ctx, cancel: cancel, full: full, seen: make(map[string]entryResult)}
+	return &loadPass{ctx: ctx, cancel: cancel, full: full, seen: make(map[string]entryResult), named: make(map[string]bool)}
 }
 
 // LoadMultipleProfiles loads the colon-separated profiles like the package
@@ -245,6 +251,11 @@ func (l *ProfileLoader) LoadMultipleProfiles(profilePaths string, full bool) ([]
 	for e := range l.entries {
 		if _, ok := ps.seen[e]; !ok {
 			delete(l.entries, e)
+		}
+	}
+	for e := range l.names {
+		if !ps.named[e] {
+			delete(l.names, e)
 		}
 	}
 	return results, nil
@@ -292,6 +303,9 @@ func (l *ProfileLoader) remote(ps *loadPass, e string) entryResult {
 		body, err := fetchWithRetry(ps.ctx, e)
 		var name string
 		if err == nil {
+			if n := rawName(body); n != "" {
+				l.names[e] = n
+			}
 			// take a new body over only once it parses as a template: a 200
 			// with e.g. an HTML error page must not replace the last good one
 			if tmpl, perr := loadTemplateBytes(e, body); perr != nil {

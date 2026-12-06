@@ -1,9 +1,12 @@
 package cmd
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -110,4 +113,108 @@ func TestRefusedTemplateNotServedFromDir(t *testing.T) {
 	assert.Equal(t, "other", templates[0].Metadata.Name)
 	assert.NotContains(t, sources, "bucket")
 	assert.Contains(t, missing[tmpl], "invalid deployment profiles")
+}
+
+// keptYAML is a template the failing profile pins validly: it stays.
+const keptYAML = `apiVersion: v1
+kind: ClaimTemplate
+metadata:
+  name: kept
+spec:
+  type: test
+  source: oci://example/kept
+  parameters:
+    - name: cluster
+      type: string
+      default: cluster-a
+      enum: [cluster-a, cluster-b]
+`
+
+// An entry with deployment profiles that fails for any reason never lets
+// another copy of its template be served without them (#180 review): not
+// from the templates dir, not from a second profile. When the name can be
+// read (typo in the entry, invalid embedded profiles) only that name is
+// refused; when it was never known (first fetch failed, local file
+// missing) only templates with deployment profiles are served.
+func TestFailedDeploymentEntryIsFailClosed(t *testing.T) {
+	gone := httptest.NewServer(http.NotFoundHandler())
+	defer gone.Close()
+	shortFetch(t)
+
+	pins := "    profiles:\n      - roles: [developer]\n        parameters:\n          cluster: {enum: [cluster-a], default: cluster-a}\n"
+	for _, tc := range []struct {
+		name  string
+		entry func(dir string) string // the failing entry of profile A
+		want  []string
+	}{
+		{"typo in the entry", func(dir string) string {
+			p := filepath.Join(dir, "a-bucket.yaml")
+			writeFile(t, p, bucketYAML)
+			return "  - source: " + p + "\n    profiles:\n      - roles: [developer]\n        paramters:\n          cluster: {enum: [cluster-a]}\n"
+		}, []string{"kept", "other"}},
+		{"invalid embedded profiles", func(dir string) string {
+			p := filepath.Join(dir, "a-bucket.yaml")
+			writeFile(t, p, strings.Replace(bucketYAML, "cluster: {enum: [cluster-a, cluster-b]}", "cluster: {enum: [cluster-z]}", 1))
+			return "  - source: " + p + "\n" + pins
+		}, []string{"kept", "other"}},
+		{"first fetch fails", func(string) string {
+			return "  - source: " + gone.URL + "/bucket.yaml\n" + pins
+		}, []string{"kept"}},
+		{"local file missing", func(dir string) string {
+			return "  - source: " + filepath.Join(dir, "absent.yaml") + "\n" + pins
+		}, []string{"kept"}},
+	} {
+		for _, copyIn := range []string{"dir", "profile"} {
+			t.Run(tc.name+"/copy in "+copyIn, func(t *testing.T) {
+				dir := t.TempDir()
+				tdir := filepath.Join(dir, "templates")
+				require.NoError(t, os.Mkdir(tdir, 0o755))
+				kept := filepath.Join(dir, "kept.yaml")
+				writeFile(t, kept, keptYAML)
+				profileA := filepath.Join(dir, "a.yaml")
+				writeFile(t, profileA, "templates:\n"+tc.entry(dir)+"  - source: "+kept+"\n"+pins)
+
+				profiles := profileA
+				if copyIn == "dir" {
+					writeFile(t, filepath.Join(tdir, "bucket.yaml"), bucketYAML)
+					writeFile(t, filepath.Join(tdir, "other.yaml"), templateYAML("other"))
+				} else {
+					b, o := filepath.Join(dir, "b-bucket.yaml"), filepath.Join(dir, "b-other.yaml")
+					writeFile(t, b, bucketYAML)
+					writeFile(t, o, templateYAML("other"))
+					profileB := filepath.Join(dir, "b.yaml")
+					writeFile(t, profileB, "templates:\n  - "+b+"\n  - "+o+"\n")
+					profiles = profileA + ":" + profileB
+				}
+
+				templates, _, sources, missing, _, err := loadMergedTemplates(app.NewProfileLoader(), true, copyIn == "dir", tdir, profiles)
+				require.NoError(t, err)
+				got := []string{}
+				for _, tm := range templates {
+					got = append(got, tm.Metadata.Name)
+				}
+				slices.Sort(got)
+				assert.Equal(t, tc.want, got)
+				assert.NotContains(t, sources, "bucket")
+				assert.Len(t, missing, 1)
+			})
+		}
+	}
+}
+
+// A template refused in profile A is not served from profile B either,
+// even when B pins it validly: a refused name is served from no source.
+func TestRefusedInOneProfileServedInNone(t *testing.T) {
+	dir := t.TempDir()
+	tmpl := filepath.Join(dir, "bucket.yaml")
+	writeFile(t, tmpl, bucketYAML)
+	a, b := filepath.Join(dir, "a.yaml"), filepath.Join(dir, "b.yaml")
+	writeFile(t, a, bucketProfile(tmpl, "cluster-c"))
+	writeFile(t, b, bucketProfile(tmpl, "cluster-b"))
+	for _, order := range []string{a + ":" + b, b + ":" + a} {
+		templates, _, _, missing, _, err := loadMergedTemplates(app.NewProfileLoader(), true, false, "", order)
+		require.NoError(t, err)
+		assert.Empty(t, templates, order)
+		assert.Contains(t, missing[tmpl], "invalid deployment profiles")
+	}
 }

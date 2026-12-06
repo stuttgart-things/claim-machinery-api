@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -88,8 +89,8 @@ templates:
 	entries := profileEntries(&p)
 	require.Len(t, entries, 7)
 
-	assert.Equal(t, TemplateEntry{Source: "plain.yaml"}, entries[0])
-	assert.Equal(t, TemplateEntry{Source: "spaced.yaml"}, entries[1])
+	assert.Equal(t, TemplateEntry{Source: "plain.yaml", Line: 3}, entries[0])
+	assert.Equal(t, TemplateEntry{Source: "spaced.yaml", Line: 4}, entries[1])
 
 	assert.Equal(t, "object.yaml", entries[2].Source)
 	require.NoError(t, entries[2].Err)
@@ -106,9 +107,9 @@ templates:
 	require.Error(t, entries[4].Err)
 	assert.Contains(t, entries[4].Err.Error(), "enumm")
 
-	assert.ErrorContains(t, entries[5].Err, "source is missing")
+	assert.ErrorContains(t, entries[5].Err, "(line 18): source is missing")
 	assert.Error(t, entries[6].Err)
-	assert.Equal(t, "templates[6]", entries[6].key(6))
+	assert.Equal(t, "template entry at line 19", entries[6].key())
 }
 
 // Plain string entries load as before: the template keeps its own
@@ -203,8 +204,8 @@ func TestProfileObjectEntryInvalidProfiles(t *testing.T) {
 	}
 }
 
-// The object form works for remote entries too, and the deployment
-// profiles also apply to a template served from its last good content.
+// The object form works for remote entries too (the last-good case is
+// TestDeploymentProfilesOnStaleTemplate).
 func TestProfileObjectEntryRemote(t *testing.T) {
 	shortRetry(t, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -236,4 +237,102 @@ func names(ts []*claimtemplate.ClaimTemplate) []string {
 // templateYAMLNamed is a minimal valid template named name.
 func templateYAMLNamed(name string) string {
 	return "apiVersion: v1\nkind: ClaimTemplate\nmetadata:\n  name: " + name + "\nspec:\n  type: test\n  source: oci://example/x\n"
+}
+
+// The misspelled list key "tenplates" takes the object form as well.
+func TestProfileObjectEntryTenplates(t *testing.T) {
+	dir := t.TempDir()
+	tmpl := writeTemplate(t, dir, "bucket.yaml", profiledTemplateYAML)
+	res, err := LoadProfileWithFunctions(writeProfile(t, dir, "tenplates:\n  - source: "+tmpl+"\n    profiles:\n      - roles: [ops]\n        parameters:\n          size: {enum: [large], default: large}\n"))
+	require.NoError(t, err)
+	require.Len(t, res.Templates, 1)
+	assert.True(t, res.Templates[0].DeploymentProfiles)
+	assert.Equal(t, []string{"ops"}, res.Templates[0].Spec.Profiles[0].Roles)
+}
+
+// A remote template served from its last good content keeps its
+// deployment profiles; when the profiles turn invalid meanwhile, it is
+// refused by the name of its last good content, not served unpinned.
+func TestDeploymentProfilesOnStaleTemplate(t *testing.T) {
+	shortRetry(t, 1)
+	var down atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if down.Load() {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(profiledTemplateYAML))
+	}))
+	defer srv.Close()
+	u := srv.URL + "/bucket.yaml"
+	dir := t.TempDir()
+	profile := func(pin string) string {
+		return writeProfile(t, dir, "templates:\n  - source: "+u+"\n    profiles:\n      - roles: [ops]\n        parameters:\n          cluster: {enum: ["+pin+"], default: "+pin+"}\n")
+	}
+	l := NewProfileLoader()
+	res, err := l.LoadMultipleProfiles(profile("cluster-b"), true)
+	require.NoError(t, err)
+	require.Len(t, res[0].Templates, 1)
+
+	// the URL fails: last good content, still with the deployment profiles
+	down.Store(true)
+	res, err = l.LoadMultipleProfiles(profile("cluster-b"), true)
+	require.NoError(t, err)
+	require.Len(t, res[0].Templates, 1)
+	b := res[0].Templates[0]
+	assert.True(t, b.DeploymentProfiles)
+	assert.Equal(t, []string{"cluster-b"}, b.ProfileFor([]string{"ops"}).Parameters["cluster"].Enum)
+	assert.Contains(t, res[0].Stale, u)
+
+	// the profiles turn invalid while the URL still fails: refused by name
+	res, err = l.LoadMultipleProfiles(profile("cluster-c"), true)
+	require.NoError(t, err)
+	assert.Empty(t, res[0].Templates)
+	assert.Contains(t, res[0].Missing[u], "invalid deployment profiles")
+	assert.Contains(t, res[0].Refused, "bucket")
+	assert.Empty(t, res[0].Unresolved)
+}
+
+// An entry with deployment profiles that failed after its source loaded
+// once refuses the remembered name, not every template.
+func TestFailedEntryRefusesRememberedName(t *testing.T) {
+	dir := t.TempDir()
+	tmpl := writeTemplate(t, dir, "bucket.yaml", profiledTemplateYAML)
+	profile := writeProfile(t, dir, "templates:\n  - source: "+tmpl+"\n    profiles:\n      - roles: [ops]\n        parameters:\n          size: {enum: [large], default: large}\n")
+	l := NewProfileLoader()
+	_, err := l.LoadMultipleProfiles(profile, true)
+	require.NoError(t, err)
+
+	require.NoError(t, os.Remove(tmpl))
+	res, err := l.LoadMultipleProfiles(profile, true)
+	require.NoError(t, err)
+	assert.Contains(t, res[0].Refused, "bucket")
+	assert.Empty(t, res[0].Unresolved)
+
+	// a fresh loader never knew the name: unresolved
+	res, err = NewProfileLoader().LoadMultipleProfiles(profile, true)
+	require.NoError(t, err)
+	assert.Empty(t, res[0].Refused)
+	assert.Contains(t, res[0].Unresolved, tmpl)
+	assert.Contains(t, res[0].Missing[tmpl], "template name unknown")
+}
+
+// FilterRefused: a refused name goes from every source; while an entry is
+// unresolved only templates with deployment profiles stay.
+func TestFilterRefused(t *testing.T) {
+	mk := func(name string, dp bool) *claimtemplate.ClaimTemplate {
+		return &claimtemplate.ClaimTemplate{Metadata: claimtemplate.ClaimTemplateMetadata{Name: name}, DeploymentProfiles: dp}
+	}
+	all := []*claimtemplate.ClaimTemplate{mk("a", false), mk("b", true), mk("c", false)}
+	kept, withheld := FilterRefused(all, []*ProfileResult{{Refused: map[string]string{"a": "x"}}})
+	assert.Equal(t, []string{"b", "c"}, names(kept))
+	assert.Equal(t, []string{"a"}, withheld)
+
+	kept, withheld = FilterRefused(all, []*ProfileResult{{}, {Unresolved: map[string]string{"u": "x"}}})
+	assert.Equal(t, []string{"b"}, names(kept))
+	assert.Equal(t, []string{"a", "c"}, withheld)
+
+	kept, withheld = FilterRefused(all, nil)
+	assert.Len(t, kept, 3)
+	assert.Empty(t, withheld)
 }

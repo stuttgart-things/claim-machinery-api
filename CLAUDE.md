@@ -59,7 +59,7 @@ internal/
 
 **Template loading:** Templates come from two sources merged at startup:
 1. Directory scan (`TEMPLATES_DIR` env var / `--templates-dir` flag) - loads all YAML files
-2. Profile file (`TEMPLATE_PROFILE_PATH` / `--template-profile-path`) - YAML file listing template URLs and local paths; profile entries override directory entries by `metadata.name`. An entry may be `{source, profiles}` (#180, `internal/app/entry.go`): its profiles replace the template's `spec.profiles`; invalid ones refuse the template (in `missingTemplates`, served from no source), `/health` lists `templatesWithDeploymentProfiles`
+2. Profile file (`TEMPLATE_PROFILE_PATH` / `--template-profile-path`) - YAML file listing template URLs and local paths; profile entries override directory entries by `metadata.name`. An entry may be `{source, profiles}` (#180, `internal/app/entry.go`): its profiles replace the template's `spec.profiles`; any failure of such an entry refuses the template by name (in `missingTemplates`, served from no source, `app.FilterRefused`); name never known = only templates with deployment profiles served; `/health` lists `templatesWithDeploymentProfiles`
 
 ## API Endpoints
 

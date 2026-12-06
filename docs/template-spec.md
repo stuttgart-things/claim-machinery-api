@@ -234,12 +234,34 @@ templates:
   applies (only narrow, known parameters, roles set, nothing after `"*"`).
   The object form is read strictly: an unknown key (e.g. `profile:`,
   `paramters:`, `enumm:`) is an error, never a silently dropped limit.
-- **An invalid entry is not served.** Invalid profiles, or an entry that
-  does not parse, make that entry fail like a failed fetch: it is logged,
-  listed under `missingTemplates` in `GET /health`, and the template is not
-  served, also not from the templates directory or another profile under
-  the same `metadata.name`. A template never goes out without the profiles
-  meant to narrow it. The other entries load as usual.
+- **A failed entry is not served, fail-closed.** An entry with profiles
+  that fails for any reason (it does not parse, e.g. an unknown key; its
+  source cannot be fetched or read; the template does not load, e.g. its
+  own `spec.profiles` are invalid; its deployment profiles are invalid) is
+  logged and listed under `missingTemplates` in `GET /health`, and its
+  template is served from **no** source: not from the templates directory,
+  not from another profile, not from another entry, even one that pins it
+  validly. A template never goes out without the profiles meant to narrow
+  it. The other entries load as usual.
+  - The template's name is read from the source itself (also when the
+    template is invalid) or remembered from the last time the source was
+    read.
+  - When the name was never known (a URL whose first fetch fails, a local
+    file that is missing since the start), any template could be the one the
+    entry narrows. Until the entry loads once, only templates with deployment
+    profiles are served; every other template is withheld, and the
+    `missingTemplates` entry says so. This is deliberately closed: one such
+    entry empties the rest of the catalog.
+  - Deployment profiles do not rescue a template whose own `spec.profiles`
+    are invalid: it stays refused (and in `invalidTemplates`).
+  - A later copy without deployment profiles that overrides one with them
+    (same `metadata.name` in a later profile or entry) is logged as a
+    warning; give each template one entry.
+- **Startup with a remote profile pending.** While a remote profile could
+  not be fetched yet at start (`/ready` answers 503), its entries and their
+  names are unknown, so the templates directory is served as it is. Do not
+  keep a copy of a template that a remote profile pins in the templates
+  directory.
 - `GET /health` lists the served templates whose profiles come from the
   profile file under `templatesWithDeploymentProfiles` (sorted names); the
   log says the same at start and after every reload.

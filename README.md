@@ -769,7 +769,7 @@ templates:
           management_cluster: {enum: [cluster-a], default: cluster-a}
 ```
 
-These deployment profiles **replace** the template's own `spec.profiles` and are checked by the same rules. An invalid one (or an unknown key in the entry) means the template is not served at all: the entry is listed under `missingTemplates` in `GET /health`, never served without its profiles. Served templates with deployment profiles are listed under `templatesWithDeploymentProfiles`. A change to them is picked up by the auto-reload. See [docs/template-spec.md](docs/template-spec.md#role-profiles-from-the-profile-file-180).
+These deployment profiles **replace** the template's own `spec.profiles` and are checked by the same rules. An entry with profiles that fails for any reason (an unknown key, a failed fetch, a missing file, invalid embedded or deployment profiles) is listed under `missingTemplates` in `GET /health`, and its template is served from no source (templates dir, other profiles), never without its profiles; when its name was never known, only templates with deployment profiles are served until it loads. Invalid embedded profiles stay refused. While a remote profile is still pending at start, the templates directory is served as it is: do not keep copies of pinned templates there. Served templates with deployment profiles are listed under `templatesWithDeploymentProfiles`. A change to them is picked up by the auto-reload. See [docs/template-spec.md](docs/template-spec.md#role-profiles-from-the-profile-file-180).
 
 ```bash
 export TEMPLATE_PROFILE_PATH=/absolute/path/to/profile.yaml

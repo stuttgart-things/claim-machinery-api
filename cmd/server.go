@@ -585,26 +585,26 @@ func loadMergedTemplates(loader *app.ProfileLoader, full bool, enableTemplatesDi
 		importSources[t.Metadata.Name] = templatesDir
 	}
 	for _, t := range profileTemplates {
+		app.WarnOverride(merged[t.Metadata.Name], t)
 		merged[t.Metadata.Name] = t
 		if src, ok := profileSources[t.Metadata.Name]; ok {
 			importSources[t.Metadata.Name] = src
 		}
 	}
 
-	// a template refused for its deployment profiles (#180) is served from
-	// no source: the templates dir or another profile would serve it
-	// without the profiles meant to narrow it
-	for name, why := range app.RefusedTemplates(profileResults) {
-		if _, ok := merged[name]; ok {
-			log.Printf("⚠️  template %s not served: %s", name, why)
-			delete(merged, name)
-			delete(importSources, name)
-		}
-	}
-
-	result := make([]*claimtemplate.ClaimTemplate, 0, len(merged))
+	all := make([]*claimtemplate.ClaimTemplate, 0, len(merged))
 	for _, t := range merged {
-		result = append(result, t)
+		all = append(all, t)
+	}
+	// what the profiles refused for their deployment profiles (#180) is
+	// served from no source: the templates dir or another profile would
+	// serve it without the profiles meant to narrow it
+	result, withheld := app.FilterRefused(all, profileResults)
+	if len(withheld) > 0 {
+		log.Printf("⚠️  not served, refused for deployment profiles (#180): %s", strings.Join(withheld, ", "))
+	}
+	for _, n := range withheld {
+		delete(importSources, n)
 	}
 	return result, mergedReg, importSources, app.MissingTemplates(profileResults), app.StaleTemplates(profileResults), nil
 }
