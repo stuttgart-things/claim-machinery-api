@@ -1,3 +1,10 @@
+# [0.45.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.44.1...v0.45.0) (2026-12-06)
+
+
+### Features
+
+* **profile:** role profiles from the profile file's template entries ([#180](https://github.com/stuttgart-things/claim-machinery-api/issues/180)) ([#181](https://github.com/stuttgart-things/claim-machinery-api/issues/181)) ([b517e25](https://github.com/stuttgart-things/claim-machinery-api/commit/b517e25a1fa9f35eca8f446d6f68cf38a903c3a2))
+
 ## [0.44.1](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.44.0...v0.44.1) (2026-12-03)
 
 
