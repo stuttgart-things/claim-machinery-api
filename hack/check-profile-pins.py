@@ -34,19 +34,30 @@ PINNED = re.compile(
     r"(?P<path>[^\s#]+\.ya?ml)$")
 # A list item under `templates:` (profiles) or `config.templateProfiles:`
 # (built-in). Comment lines never match: they start with `#`.
-ENTRY = re.compile(r"^\s*-\s+(?P<value>\S+)\s*$")
+# An item is a plain string or the object form `- source: <url>` with
+# role profiles (#180); a `source:` key later in the object counts too.
+# Only items at the list's own indent count, not lists nested in profiles.
+ITEM = re.compile(r"^(?P<indent>\s*)-\s+(?P<rest>.*)$")
+ENTRY = re.compile(r"^(?:source:\s+)?(?P<value>[^\s:](?:\S*[^\s:])?)\s*$")
+SOURCE = re.compile(r"^(?P<indent>\s*)source:\s+(?P<value>\S+)\s*$")
 
 
 def entries(path):
     """[(line number, value)] of the template list(s) in a profile file."""
-    out, inside = [], False
+    out, inside, indent = [], False, None
     for n, line in enumerate(path.read_text().splitlines(), 1):
         if re.match(r"^(templates|config\.templateProfiles):\s*$", line):
-            inside = True
+            inside, indent = True, None
             continue
         if inside and re.match(r"^\S", line) and not line.startswith("#"):
             inside = False  # next top-level key
-        if inside and (m := ENTRY.match(line)):
+        if not inside:
+            continue
+        if (it := ITEM.match(line)) and indent in (None, len(it["indent"])):
+            indent = len(it["indent"])
+            if m := ENTRY.match(it["rest"]):
+                out.append((n, m.group("value").strip("\"'")))
+        elif (m := SOURCE.match(line)) and indent is not None and len(m["indent"]) == indent + 2:
             out.append((n, m.group("value").strip("\"'")))
     return out
 
