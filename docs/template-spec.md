@@ -227,9 +227,11 @@ templates:
 
 **Semantics:**
 - **`name` (optional, recommended)** is the `metadata.name` the template must
-  have. When the entry fails, exactly that name is refused, instead of the
-  entry being *unresolved* (see below); a template with another name is
-  refused (both names).
+  have. When the entry fails, that name is refused. Once the source was read
+  once, a failure refuses only that name (and the name read), instead of the
+  entry being *unresolved* (see below). Before the first read, a declared
+  name may be a typo: the entry is refused under that name *and* unresolved.
+  A template with another name is refused (both names).
 - **Replace, no merge.** The entry's `profiles` replace the template's own
   `spec.profiles` completely. They apply in the list, the detail, orders
   (API, order as PR, UI) and `whoami` exactly like profiles in the template.
@@ -256,7 +258,13 @@ templates:
     template could be the one the entry narrows: the entry is *unresolved*.
     Until it loads once, only templates with deployment profiles are served;
     every other template is withheld. This is deliberately closed: one such
-    entry empties the rest of the catalog. Set `name` to avoid it.
+    entry empties the rest of the catalog until its source loads once.
+  - Templates with deployment profiles from *other* entries are served
+    meanwhile, with those entries' pins. If the unresolved entry was meant
+    for one of them with different pins, that copy is served with the other
+    entry's pins (narrowed, but not as this entry intended) until the entry
+    loads; with `name` set, its name is refused right away and this cannot
+    happen.
   - Deployment profiles do not rescue a template whose own `spec.profiles`
     are invalid: it stays refused (and in `invalidTemplates`).
   - `GET /health` lists every withheld template under `withheldTemplates`
@@ -265,8 +273,10 @@ templates:
   replaced by one without (from a later profile, e.g.
   `TEMPLATE_PROFILE_PATH=deploy.yaml:base.yaml`, a later plain entry or the
   templates directory): the pinned copy is served and a warning logged. Two
-  copies with different deployment profiles refuse the name. Give each
-  template one entry.
+  copies with different deployment profiles refuse the name. The profiles
+  are compared exactly: `parameters: {}` versus no `parameters`, another
+  order of `roles`, or `1` versus `"1"` count as different and refuse the
+  name. Give each template one entry.
 - **Startup with a remote profile pending.** While a configured remote
   profile could not be fetched yet at start (`/ready` answers 503), the
   catalog is empty, also without the templates directory: the profile may

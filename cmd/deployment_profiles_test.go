@@ -290,13 +290,39 @@ func TestWithheldReasons(t *testing.T) {
 	assert.Equal(t, app.WithheldUnresolved, ml.withheld["other"].Reason)
 	assert.Contains(t, ml.withheld["other"].Detail, absent)
 
-	// with name: only that name, the rest serves
+	// with name, after the source was read once: only that name, the rest
+	// serves
 	writeFile(t, filepath.Join(tdir, "bucket.yaml"), bucketYAML)
-	writeFile(t, profile, "templates:\n  - source: "+absent+"\n    name: bucket\n"+pins)
-	ml, err = loadMergedTemplates(app.NewProfileLoader(), true, true, tdir, profile)
+	src := filepath.Join(dir, "src-bucket.yaml")
+	writeFile(t, src, bucketYAML)
+	writeFile(t, profile, "templates:\n  - source: "+src+"\n    name: bucket\n"+pins)
+	loader := app.NewProfileLoader()
+	_, err = loadMergedTemplates(loader, true, true, tdir, profile)
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(src))
+	ml, err = loadMergedTemplates(loader, true, true, tdir, profile)
 	require.NoError(t, err)
 	require.Len(t, ml.templates, 1)
 	assert.Equal(t, "other", ml.templates[0].Metadata.Name)
 	assert.Equal(t, app.WithheldRefused, ml.withheld["bucket"].Reason)
 	assert.NotContains(t, ml.withheld, "other")
+}
+
+// A typo in name: while the source has never loaded (404 since start) does
+// not let the real template through from the templates dir (#181 review).
+func TestNameTypoDuringFirstOutage(t *testing.T) {
+	shortFetch(t)
+	gone := httptest.NewServer(http.NotFoundHandler())
+	defer gone.Close()
+	dir := t.TempDir()
+	tdir := filepath.Join(dir, "templates")
+	require.NoError(t, os.Mkdir(tdir, 0o755))
+	writeFile(t, filepath.Join(tdir, "bucket.yaml"), bucketYAML)
+	profile := filepath.Join(dir, "p.yaml")
+	writeFile(t, profile, "templates:\n  - source: "+gone.URL+"/bucket.yaml\n    name: buckett\n    profiles:\n      - roles: [developer]\n        parameters:\n          cluster: {enum: [cluster-a], default: cluster-a}\n")
+
+	ml, err := loadMergedTemplates(app.NewProfileLoader(), true, true, tdir, profile)
+	require.NoError(t, err)
+	assert.Empty(t, ml.templates, "bucket is not served")
+	assert.Equal(t, app.WithheldUnresolved, ml.withheld["bucket"].Reason)
 }

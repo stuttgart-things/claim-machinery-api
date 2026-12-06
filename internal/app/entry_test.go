@@ -374,10 +374,12 @@ func TestEntryName(t *testing.T) {
 	tmpl := writeTemplate(t, dir, "bucket.yaml", profiledTemplateYAML)
 	pins := "    profiles:\n      - roles: [ops]\n        parameters:\n          size: {enum: [large], default: large}\n"
 
+	// never read: the name is refused, and the entry is unresolved too (the
+	// name may be a typo)
 	res, err := LoadProfileWithFunctions(writeProfile(t, dir, "templates:\n  - source: "+filepath.Join(dir, "absent.yaml")+"\n    name: bucket\n"+pins))
 	require.NoError(t, err)
 	assert.Contains(t, res.Refused, "bucket")
-	assert.Empty(t, res.Unresolved)
+	assert.NotEmpty(t, res.Unresolved)
 
 	res, err = LoadProfileWithFunctions(writeProfile(t, dir, "templates:\n  - source: "+tmpl+"\n    name: other\n"+pins))
 	require.NoError(t, err)
@@ -391,9 +393,21 @@ func TestEntryName(t *testing.T) {
 	require.Len(t, res.Templates, 1)
 	assert.True(t, res.Templates[0].DeploymentProfiles)
 
-	// a typo next to the name: still that name
+	// read once: a later failure refuses the declared and the read name,
+	// and is not unresolved
+	l := NewProfileLoader()
+	profile := writeProfile(t, dir, "templates:\n  - source: "+tmpl+"\n    name: bucket\n"+pins)
+	_, err = l.LoadMultipleProfiles(profile, true)
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(tmpl))
+	rs, err := l.LoadMultipleProfiles(profile, true)
+	require.NoError(t, err)
+	assert.Contains(t, rs[0].Refused, "bucket")
+	assert.Empty(t, rs[0].Unresolved)
+
+	// a typo next to the name, never read: the name and unresolved
 	res, err = LoadProfileWithFunctions(writeProfile(t, dir, "templates:\n  - source: "+filepath.Join(dir, "absent.yaml")+"\n    name: bucket\n    profile: []\n"))
 	require.NoError(t, err)
 	assert.Contains(t, res.Refused, "bucket")
-	assert.Empty(t, res.Unresolved)
+	assert.NotEmpty(t, res.Unresolved)
 }

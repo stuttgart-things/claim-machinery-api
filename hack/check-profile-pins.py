@@ -43,7 +43,7 @@ PINNED = re.compile(
 LIST_KEY = re.compile(r"^(templates|tenplates|config\.templateProfiles):\s*(#.*)?$")
 # An item of the list, at the list's own indent (the first item's); lists
 # nested deeper (roles, enums in profiles) are not items.
-ITEM = re.compile(r"^(?P<indent>\s*)-\s+(?P<rest>.*)$")
+ITEM = re.compile(r"^(?P<indent>\s*)-(?:\s+(?P<rest>.*)|$)")
 # A `source` key, also quoted, in block form (`source: <url>`) ...
 SOURCE_KEY = re.compile(r"""^(?P<q>["']?)source(?P=q)\s*:\s+(?P<value>\S+)$""")
 # ... or inside a one-line flow mapping (`{source: <url>, profiles: [...]}`).
@@ -97,8 +97,10 @@ def parse(text):
             close()
             indent = len(it["indent"])
             item = [n, False]
-            rest = uncomment(it["rest"])
-            if rest.startswith("{"):
+            rest = uncomment(it["rest"] or "")
+            if not rest:
+                pass  # a bare `-`: an object item whose source follows
+            elif rest.startswith("{"):
                 m = FLOW_SOURCE.search(rest)
                 if not rest.endswith("}") or not m:
                     problems.append((n, f"cannot read flow item {rest!r} (one line with a source)"))
@@ -145,7 +147,10 @@ SELF_TEST = [
     ("config.templateProfiles:\n    - https://a/j.yaml\nother: 1\n", ["https://a/j.yaml"], 0),
     ("templates:\n- https://a/n.yaml\n- source: https://a/o.yaml\n  profiles: []\nother: 1\n", ["https://a/n.yaml", "https://a/o.yaml"], 0),
     ("templates:\n- profiles: []\n  source: https://a/p.yaml\n", ["https://a/p.yaml"], 0),
+    ("templates:\n  -\n    source: https://a/q.yaml\n    profiles: []\n  - https://a/r.yaml\n", ["https://a/q.yaml", "https://a/r.yaml"], 0),
+    ("templates:\n-\n  source: https://a/s.yaml\n", ["https://a/s.yaml"], 0),
     # fail closed
+    ("templates:\n  -\n    profiles: []\n", [], 1),
     ("templates:\n- profiles: []\nother: 1\n", [], 1),
     ("templates:\n  - profiles: []\n", [], 1),
     ("templates:\n  - {profiles: []}\n", [], 1),

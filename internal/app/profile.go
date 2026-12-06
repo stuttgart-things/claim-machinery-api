@@ -113,8 +113,11 @@ const (
 //   - while an entry with deployment profiles is unresolved (its name never
 //     known), every template without deployment profiles: any of them could
 //     be the one it narrows. This is the closed choice; it lasts until the
-//     entry loads once (a later failure refuses by its remembered name), and
-//     an entry with `name:` is never unresolved.
+//     entry's source was read once (a later failure refuses by the name read
+//     then, and by `name:`). A `name:` is refused right away, but does not
+//     end the unresolved state before the source was read: it may be a typo.
+//     Templates with deployment profiles from other entries are served
+//     meanwhile, with those entries' pins.
 //
 // It returns the kept templates and the withheld ones (name => why).
 func FilterRefused(templates []*claimtemplate.ClaimTemplate, results []*ProfileResult) ([]*claimtemplate.ClaimTemplate, map[string]WithheldTemplate) {
@@ -487,21 +490,17 @@ func (l *ProfileLoader) loadTemplateEntries(ps *loadPass, p *profileYAML) entrie
 		if !entry.narrows() {
 			return
 		}
-		// the declared name and the one last read from the source, if any
-		var names []string
+		// the declared name, and the name last read from the source: only
+		// that one is certain. Until the source was read once, a declared
+		// name may be a typo, so the entry is unresolved as well.
+		if res.refused == nil {
+			res.refused = make(map[string]string)
+		}
 		if entry.Name != "" {
-			names = append(names, entry.Name)
+			res.refused[entry.Name] = fmt.Sprintf("%s: %v", entry.key(), err)
 		}
-		if n := l.names[entry.Source]; entry.Source != "" && n != "" && n != entry.Name {
-			names = append(names, n)
-		}
-		if len(names) > 0 {
-			if res.refused == nil {
-				res.refused = make(map[string]string)
-			}
-			for _, n := range names {
-				res.refused[n] = fmt.Sprintf("%s: %v", entry.key(), err)
-			}
+		if n := l.names[entry.Source]; entry.Source != "" && n != "" {
+			res.refused[n] = fmt.Sprintf("%s: %v", entry.key(), err)
 			return
 		}
 		if res.unresolved == nil {
