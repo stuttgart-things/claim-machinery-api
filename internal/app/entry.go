@@ -28,6 +28,11 @@ import (
 type TemplateEntry struct {
 	// Source is the local path or URL of the template.
 	Source string
+	// Name, optional in the object form, is the metadata.name the template
+	// must have. A failed entry with a name refuses just that name, never
+	// every template (see FilterRefused); a template with another name is
+	// refused.
+	Name string
 	// Profiles are the deployment profiles; empty keeps the template's own
 	// spec.profiles.
 	Profiles []claimtemplate.RoleProfile
@@ -43,6 +48,7 @@ type TemplateEntry struct {
 // entryObject is the object form of a TemplateEntry.
 type entryObject struct {
 	Source   string                      `yaml:"source"`
+	Name     string                      `yaml:"name,omitempty"`
 	Profiles []claimtemplate.RoleProfile `yaml:"profiles,omitempty"`
 }
 
@@ -78,10 +84,12 @@ func (e *TemplateEntry) UnmarshalYAML(n *yaml.Node) error {
 			var loose entryObject
 			_ = n.Decode(&loose)
 			e.Source = strings.TrimSpace(loose.Source)
+			e.Name = strings.TrimSpace(loose.Name)
 			e.Err = fmt.Errorf("invalid template entry (line %d): %w", n.Line, err)
 			return nil
 		}
 		e.Source = strings.TrimSpace(obj.Source)
+		e.Name = strings.TrimSpace(obj.Name)
 		e.Profiles = obj.Profiles
 		if e.Source == "" {
 			e.Err = fmt.Errorf("invalid template entry (line %d): source is missing", n.Line)
@@ -106,7 +114,7 @@ func (e TemplateEntry) key() string {
 // deployment profiles: it has some, or it failed to parse (and may have
 // had some). A failure of such an entry must refuse the template's name.
 func (e TemplateEntry) narrows() bool {
-	return len(e.Profiles) > 0 || e.Err != nil
+	return len(e.Profiles) > 0 || e.Err != nil || e.Name != ""
 }
 
 // rawName is metadata.name of a template body, read leniently (also from a

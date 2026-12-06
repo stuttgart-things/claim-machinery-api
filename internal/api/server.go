@@ -49,6 +49,9 @@ type Server struct {
 	// staleTemplates are the template entries served from their last good
 	// content because the latest fetch failed (entry => details, #167).
 	staleTemplates map[string]app.StaleTemplate
+	// withheldTemplates are the templates not served because of deployment
+	// profiles (name => why, #180); /health shows them.
+	withheldTemplates map[string]app.WithheldTemplate
 	// basePath is the prefix the UI answers under behind sthings-portal
 	// ("" or e.g. "/claims"), see ParseBasePath and SetBasePath.
 	basePath string
@@ -344,6 +347,29 @@ func (s *Server) SetStaleTemplates(stale map[string]app.StaleTemplate) {
 	s.mu.Unlock()
 }
 
+// SetWithheldTemplates records the templates not served because of
+// deployment profiles (name => why); nil or empty clears them.
+func (s *Server) SetWithheldTemplates(w map[string]app.WithheldTemplate) {
+	s.mu.Lock()
+	s.withheldTemplates = w
+	s.mu.Unlock()
+}
+
+// WithheldTemplates returns a copy of the templates not served because of
+// deployment profiles (#180).
+func (s *Server) WithheldTemplates() map[string]app.WithheldTemplate {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if len(s.withheldTemplates) == 0 {
+		return nil
+	}
+	out := make(map[string]app.WithheldTemplate, len(s.withheldTemplates))
+	for k, v := range s.withheldTemplates {
+		out[k] = v
+	}
+	return out
+}
+
 // StaleTemplates returns a copy of the template entries served from their
 // last good content.
 func (s *Server) StaleTemplates() map[string]app.StaleTemplate {
@@ -469,6 +495,11 @@ func (s *Server) healthCheck(w http.ResponseWriter, r *http.Request) {
 	// profiles are invalid is not served and is under missingTemplates
 	if names := s.TemplatesWithDeploymentProfiles(); len(names) > 0 {
 		body["templatesWithDeploymentProfiles"] = names
+	}
+	// templates not served because of deployment profiles (#180): refused
+	// by name, or held while an entry's template name is unknown
+	if w := s.WithheldTemplates(); len(w) > 0 {
+		body["withheldTemplates"] = w
 	}
 	// templates without orderRoles and who may order them (#170), so the
 	// effect of AUTH_TEMPLATES_WITHOUT_ORDER_ROLES can be checked before and

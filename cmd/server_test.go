@@ -137,14 +137,11 @@ func templateYAML(name string) string {
 func startServer(t *testing.T, profile string) (*api.Server, *app.ProfileLoader) {
 	t.Helper()
 	loader := app.NewProfileLoader()
-	templates, reg, sources, missing, stale, err := loadMergedTemplates(loader, true, false, "", profile)
+	ml, err := loadMergedTemplates(loader, true, false, "", profile)
 	require.NoError(t, err)
-	server, err := api.NewServerWithTemplates(templates)
+	server, err := api.NewServerWithTemplates(nil)
 	require.NoError(t, err)
-	server.SetFunctions(reg)
-	server.SetImportSources(sources)
-	server.SetMissingTemplates(missing)
-	server.SetStaleTemplates(stale)
+	ml.apply(server)
 	return server, loader
 }
 
@@ -439,12 +436,11 @@ func TestReloadRetriesChangeAfterFailedReload(t *testing.T) {
 	writeFile(t, profile, "templates:\n  - "+local+"\n")
 
 	loader := app.NewProfileLoader()
-	templates, reg, sources, _, _, err := loadMergedTemplates(loader, true, true, tdir, profile)
+	ml, err := loadMergedTemplates(loader, true, true, tdir, profile)
 	require.NoError(t, err)
-	server, err := api.NewServerWithTemplates(templates)
+	server, err := api.NewServerWithTemplates(nil)
 	require.NoError(t, err)
-	server.SetFunctions(reg)
-	server.SetImportSources(sources)
+	ml.apply(server)
 
 	stop := make(chan struct{})
 	done := make(chan struct{})

@@ -59,7 +59,7 @@ internal/
 
 **Template loading:** Templates come from two sources merged at startup:
 1. Directory scan (`TEMPLATES_DIR` env var / `--templates-dir` flag) - loads all YAML files
-2. Profile file (`TEMPLATE_PROFILE_PATH` / `--template-profile-path`) - YAML file listing template URLs and local paths; profile entries override directory entries by `metadata.name`. An entry may be `{source, profiles}` (#180, `internal/app/entry.go`): its profiles replace the template's `spec.profiles`; any failure of such an entry refuses the template by name (in `missingTemplates`, served from no source, `app.FilterRefused`); name never known = only templates with deployment profiles served; `/health` lists `templatesWithDeploymentProfiles`
+2. Profile file (`TEMPLATE_PROFILE_PATH` / `--template-profile-path`) - YAML file listing template URLs and local paths; profile entries override directory entries by `metadata.name`. An entry may be `{source, profiles}` (#180, `internal/app/entry.go`): its profiles replace the template's `spec.profiles`; any failure of such an entry refuses the template by name (in `missingTemplates`, served from no source, `app.FilterRefused`); name never known (and no `name:` key) = only templates with deployment profiles served; a pinned copy never loses to an unpinned one, different pins refuse the name (`app.MergeTemplate`); `/health` lists `templatesWithDeploymentProfiles` and `withheldTemplates`
 
 ## API Endpoints
 
@@ -68,7 +68,7 @@ internal/
 - `GET /api/v1/whoami` - Bearer token identity: userRef, roles, groups, admin, mayOrder; 404 while auth is off (#147)
 - `POST /api/v1/claim-templates/{name}/order` - Render template with `{"parameters": {...}}` body and send the homerun notification; `?notify=false` renders only (#144, render-only clients such as `claims render --stdout`)
 - `POST /api/v1/claim-templates/{name}/order-pr` - Order as PR (#131, `internal/api/orderpr.go`): validates like order, then `workflow_dispatch`es the GitOps repo's `dispatch-order-claim.yaml` through a GitHub App (`internal/dispatch`, fake GitHub in `internal/dispatch/dispatchtest`); 404 unless both `AUTH_OIDC_ISSUER` and `GITHUB_DISPATCH_*` are set; the UI's "Order as PR" button and `/ui/order-pr/{orderID}` polling follow the same gate
-- `GET /health` (liveness, always 200), `GET /ready` (503 while a remote profile that failed at startup is still being retried), `GET /version`, `GET /docs`, `GET /openapi.yaml`
+- `GET /health` (liveness, always 200), `GET /ready` (503 while a remote profile that failed at startup is still being retried; the catalog is empty meanwhile, #180), `GET /version`, `GET /docs`, `GET /openapi.yaml`
 - `GET /ui/` - web UI (`internal/api/ui.go`, templates and vendored htmx embedded from `internal/api/ui/`); renders through `Server.order`, the same path as the order endpoint; its Preview button passes `notify=false`, Order sends the homerun notification
 
 Responses use Kubernetes-style format with `apiVersion: api.claim-machinery.io/v1alpha1` and `kind` fields.

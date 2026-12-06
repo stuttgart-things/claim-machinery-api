@@ -85,7 +85,9 @@ def parse(text):
             continue
         if not line.strip() or line.lstrip().startswith("#"):
             continue
-        if inside and re.match(r"^\S", line):
+        # a column-0 `- ` item belongs to the list (YAML allows the list at
+        # the key's own indent); any other column-0 line is the next key
+        if inside and re.match(r"^\S", line) and not re.match(r"^-(\s|$)", line):
             close()
             inside, item = False, None  # next top-level key
         if not inside:
@@ -141,7 +143,10 @@ SELF_TEST = [
     ("templates:\n  - source: https://a/g.yaml  # pinned\n  - https://a/h.yaml # c\n", ["https://a/g.yaml", "https://a/h.yaml"], 0),
     ("tenplates:\n  - source: https://a/i.yaml\n", ["https://a/i.yaml"], 0),
     ("config.templateProfiles:\n    - https://a/j.yaml\nother: 1\n", ["https://a/j.yaml"], 0),
+    ("templates:\n- https://a/n.yaml\n- source: https://a/o.yaml\n  profiles: []\nother: 1\n", ["https://a/n.yaml", "https://a/o.yaml"], 0),
+    ("templates:\n- profiles: []\n  source: https://a/p.yaml\n", ["https://a/p.yaml"], 0),
     # fail closed
+    ("templates:\n- profiles: []\nother: 1\n", [], 1),
     ("templates:\n  - profiles: []\n", [], 1),
     ("templates:\n  - {profiles: []}\n", [], 1),
     ("templates:\n  - {source: https://a/k.yaml,\n     profiles: []}\n", [], 1),

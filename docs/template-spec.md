@@ -208,12 +208,13 @@ attach profiles to a template entry in its profile file
 (`TEMPLATE_PROFILE_PATH`), and the module template stays generic.
 
 A template entry is either a plain string (a local path or URL, as before)
-or an object with `source` and `profiles`:
+or an object with `source`, `profiles` and, recommended, `name`:
 
 ```yaml
 templates:
   - https://example.com/templates/volumeclaim.yaml      # plain: the template's own spec.profiles
   - source: https://example.com/templates/bucket.yaml   # object form
+    name: minio-bucket                                  # recommended: the template's metadata.name
     profiles:
       - roles: [developer]
         parameters:
@@ -225,6 +226,10 @@ templates:
 ```
 
 **Semantics:**
+- **`name` (optional, recommended)** is the `metadata.name` the template must
+  have. When the entry fails, exactly that name is refused, instead of the
+  entry being *unresolved* (see below); a template with another name is
+  refused (both names).
 - **Replace, no merge.** The entry's `profiles` replace the template's own
   `spec.profiles` completely. They apply in the list, the detail, orders
   (API, order as PR, UI) and `whoami` exactly like profiles in the template.
@@ -246,22 +251,26 @@ templates:
   - The template's name is read from the source itself (also when the
     template is invalid) or remembered from the last time the source was
     read.
-  - When the name was never known (a URL whose first fetch fails, a local
-    file that is missing since the start), any template could be the one the
-    entry narrows. Until the entry loads once, only templates with deployment
-    profiles are served; every other template is withheld, and the
-    `missingTemplates` entry says so. This is deliberately closed: one such
-    entry empties the rest of the catalog.
+  - When the name was never known and the entry has no `name` (a URL whose
+    first fetch fails, a local file that is missing since the start), any
+    template could be the one the entry narrows: the entry is *unresolved*.
+    Until it loads once, only templates with deployment profiles are served;
+    every other template is withheld. This is deliberately closed: one such
+    entry empties the rest of the catalog. Set `name` to avoid it.
   - Deployment profiles do not rescue a template whose own `spec.profiles`
     are invalid: it stays refused (and in `invalidTemplates`).
-  - A later copy without deployment profiles that overrides one with them
-    (same `metadata.name` in a later profile or entry) is logged as a
-    warning; give each template one entry.
-- **Startup with a remote profile pending.** While a remote profile could
-  not be fetched yet at start (`/ready` answers 503), its entries and their
-  names are unknown, so the templates directory is served as it is. Do not
-  keep a copy of a template that a remote profile pins in the templates
-  directory.
+  - `GET /health` lists every withheld template under `withheldTemplates`
+    (name => `reason` `refused` or `unresolved`, and `detail`).
+- **Copies of one template.** A copy with deployment profiles is never
+  replaced by one without (from a later profile, e.g.
+  `TEMPLATE_PROFILE_PATH=deploy.yaml:base.yaml`, a later plain entry or the
+  templates directory): the pinned copy is served and a warning logged. Two
+  copies with different deployment profiles refuse the name. Give each
+  template one entry.
+- **Startup with a remote profile pending.** While a configured remote
+  profile could not be fetched yet at start (`/ready` answers 503), the
+  catalog is empty, also without the templates directory: the profile may
+  pin some of its templates, which is not known yet.
 - `GET /health` lists the served templates whose profiles come from the
   profile file under `templatesWithDeploymentProfiles` (sorted names); the
   log says the same at start and after every reload.

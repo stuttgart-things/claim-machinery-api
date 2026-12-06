@@ -730,7 +730,7 @@ export GITHUB_DISPATCH_PRIVATE_KEY_FILE=/etc/github-app/private-key.pem
 
 > **New in v0.6.0:** `TEMPLATE_PROFILE_PATH` supports HTTP/HTTPS URLs. The profile is downloaded at startup before parsing template entries. URLs with a port (e.g. `http://svc.ns:8080/profile.yaml`, `http://[::1]:8080/profile.yaml`) work in a colon-separated list too; the `:<port>` stays part of the URL.
 
-> **Unreachable remote profile at startup:** if a profile URL cannot be fetched when the server starts (e.g. DNS not up yet after a CNI restart), the server does not exit. It starts with the templates directory only, retries the profiles in the background (backoff 2s up to 30s), and starts the auto-reload watcher once they are loaded. Meanwhile `GET /ready` answers `503` and `GET /health` stays `200` with `"profiles":"pending"`, so use `/health` for liveness and `/ready` for readiness. Local-only profile paths that fail to load still stop the server.
+> **Unreachable remote profile at startup:** if a profile URL cannot be fetched when the server starts (e.g. DNS not up yet after a CNI restart), the server does not exit. It starts with an empty catalog (also without the templates directory: the profile may pin some of its templates, #180), retries the profiles in the background (backoff 2s up to 30s), and starts the auto-reload watcher once they are loaded. Meanwhile `GET /ready` answers `503` and `GET /health` stays `200` with `"profiles":"pending"`, so use `/health` for liveness and `/ready` for readiness. Local-only profile paths that fail to load still stop the server.
 
 > **Unreachable template URL:** a template URL in a profile that fails with a transient error (`429`, `5xx`, timeout, DNS error, refused or reset connection) gets 4 attempts (3 retries, waiting 1s, 2s, 4s); any other error, such as `404`, is final and not retried. All fetches of one load share a budget of 60s, so many unreachable URLs cannot hold up the start for minutes.
 >
@@ -763,13 +763,14 @@ A template entry can also be an object that attaches role profiles to the templa
 ```yaml
 templates:
   - source: https://example.com/templates/bucket.yaml
+    name: minio-bucket              # recommended: the template's metadata.name
     profiles:                       # replace the template's spec.profiles
       - roles: [developer]
         parameters:
           management_cluster: {enum: [cluster-a], default: cluster-a}
 ```
 
-These deployment profiles **replace** the template's own `spec.profiles` and are checked by the same rules. An entry with profiles that fails for any reason (an unknown key, a failed fetch, a missing file, invalid embedded or deployment profiles) is listed under `missingTemplates` in `GET /health`, and its template is served from no source (templates dir, other profiles), never without its profiles; when its name was never known, only templates with deployment profiles are served until it loads. Invalid embedded profiles stay refused. While a remote profile is still pending at start, the templates directory is served as it is: do not keep copies of pinned templates there. Served templates with deployment profiles are listed under `templatesWithDeploymentProfiles`. A change to them is picked up by the auto-reload. See [docs/template-spec.md](docs/template-spec.md#role-profiles-from-the-profile-file-180).
+These deployment profiles **replace** the template's own `spec.profiles` and are checked by the same rules. An entry with profiles that fails for any reason (an unknown key, a failed fetch, a missing file, invalid embedded or deployment profiles) is listed under `missingTemplates` in `GET /health`, and its template is served from no source (templates dir, other profiles), never without its profiles; such templates are listed under `withheldTemplates` with the reason. Set the optional `name:` (the template's `metadata.name`, recommended): without it, an entry whose template name was never known holds back every template without deployment profiles until it loads. Invalid embedded profiles stay refused. A pinned copy is never replaced by an unpinned one of the same name; two different pins refuse the name. While a remote profile is still pending at start, the catalog is empty. Served templates with deployment profiles are listed under `templatesWithDeploymentProfiles`. A change to them is picked up by the auto-reload. See [docs/template-spec.md](docs/template-spec.md#role-profiles-from-the-profile-file-180).
 
 ```bash
 export TEMPLATE_PROFILE_PATH=/absolute/path/to/profile.yaml

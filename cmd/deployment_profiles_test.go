@@ -107,8 +107,9 @@ func TestRefusedTemplateNotServedFromDir(t *testing.T) {
 	profile := filepath.Join(dir, "profile.yaml")
 	writeFile(t, profile, bucketProfile(tmpl, "cluster-c"))
 
-	templates, _, sources, missing, _, err := loadMergedTemplates(app.NewProfileLoader(), true, true, tdir, profile)
+	ml, err := loadMergedTemplates(app.NewProfileLoader(), true, true, tdir, profile)
 	require.NoError(t, err)
+	templates, sources, missing := ml.templates, ml.sources, ml.missing
 	require.Len(t, templates, 1)
 	assert.Equal(t, "other", templates[0].Metadata.Name)
 	assert.NotContains(t, sources, "bucket")
@@ -187,8 +188,9 @@ func TestFailedDeploymentEntryIsFailClosed(t *testing.T) {
 					profiles = profileA + ":" + profileB
 				}
 
-				templates, _, sources, missing, _, err := loadMergedTemplates(app.NewProfileLoader(), true, copyIn == "dir", tdir, profiles)
+				ml, err := loadMergedTemplates(app.NewProfileLoader(), true, copyIn == "dir", tdir, profiles)
 				require.NoError(t, err)
+				templates, sources, missing := ml.templates, ml.sources, ml.missing
 				got := []string{}
 				for _, tm := range templates {
 					got = append(got, tm.Metadata.Name)
@@ -212,9 +214,89 @@ func TestRefusedInOneProfileServedInNone(t *testing.T) {
 	writeFile(t, a, bucketProfile(tmpl, "cluster-c"))
 	writeFile(t, b, bucketProfile(tmpl, "cluster-b"))
 	for _, order := range []string{a + ":" + b, b + ":" + a} {
-		templates, _, _, missing, _, err := loadMergedTemplates(app.NewProfileLoader(), true, false, "", order)
+		ml, err := loadMergedTemplates(app.NewProfileLoader(), true, false, "", order)
 		require.NoError(t, err)
+		templates, missing := ml.templates, ml.missing
 		assert.Empty(t, templates, order)
 		assert.Contains(t, missing[tmpl], "invalid deployment profiles")
 	}
+}
+
+// The pinned copy wins over an unpinned one, whatever the order: a later
+// profile (deploy.yaml:base.yaml and base.yaml:deploy.yaml) or a plain entry
+// next to the object entry in one file (#181 review).
+func TestPinnedCopyWins(t *testing.T) {
+	dir := t.TempDir()
+	tmpl := filepath.Join(dir, "bucket.yaml")
+	writeFile(t, tmpl, bucketYAML)
+	object := "  - source: " + tmpl + "\n    profiles:\n      - roles: [developer]\n        parameters:\n          cluster: {enum: [cluster-b], default: cluster-b}\n"
+	plain := "  - " + tmpl + "\n"
+	deploy, base := filepath.Join(dir, "deploy.yaml"), filepath.Join(dir, "base.yaml")
+	writeFile(t, deploy, "templates:\n"+object)
+	writeFile(t, base, "templates:\n"+plain)
+	objPlain, plainObj := filepath.Join(dir, "op.yaml"), filepath.Join(dir, "po.yaml")
+	writeFile(t, objPlain, "templates:\n"+object+plain)
+	writeFile(t, plainObj, "templates:\n"+plain+object)
+
+	for _, profiles := range []string{deploy + ":" + base, base + ":" + deploy, objPlain, plainObj} {
+		ml, err := loadMergedTemplates(app.NewProfileLoader(), true, false, "", profiles)
+		require.NoError(t, err)
+		require.Len(t, ml.templates, 1, profiles)
+		b := ml.templates[0]
+		assert.True(t, b.DeploymentProfiles, profiles)
+		assert.Equal(t, []string{"cluster-b"}, b.ProfileFor([]string{"developer"}).Parameters["cluster"].Enum, profiles)
+		assert.Equal(t, tmpl, ml.sources["bucket"])
+		assert.Empty(t, ml.withheld)
+	}
+}
+
+// Two copies with different deployment profiles: the name is refused, in
+// either order, and /health would list it as withheld; equal ones serve.
+func TestDifferentPinsRefused(t *testing.T) {
+	dir := t.TempDir()
+	tmpl := filepath.Join(dir, "bucket.yaml")
+	writeFile(t, tmpl, bucketYAML)
+	a, b, c := filepath.Join(dir, "a.yaml"), filepath.Join(dir, "b.yaml"), filepath.Join(dir, "c.yaml")
+	writeFile(t, a, bucketProfile(tmpl, "cluster-a"))
+	writeFile(t, b, bucketProfile(tmpl, "cluster-b"))
+	writeFile(t, c, bucketProfile(tmpl, "cluster-a"))
+	for _, order := range []string{a + ":" + b, b + ":" + a} {
+		ml, err := loadMergedTemplates(app.NewProfileLoader(), true, false, "", order)
+		require.NoError(t, err)
+		assert.Empty(t, ml.templates, order)
+		require.Contains(t, ml.withheld, "bucket")
+		assert.Equal(t, app.WithheldRefused, ml.withheld["bucket"].Reason)
+		assert.Contains(t, ml.withheld["bucket"].Detail, "different deployment profiles")
+	}
+	ml, err := loadMergedTemplates(app.NewProfileLoader(), true, false, "", a+":"+c)
+	require.NoError(t, err)
+	assert.Len(t, ml.templates, 1)
+}
+
+// withheld says why: refused by name, or unresolved.
+func TestWithheldReasons(t *testing.T) {
+	dir := t.TempDir()
+	tdir := filepath.Join(dir, "templates")
+	require.NoError(t, os.Mkdir(tdir, 0o755))
+	writeFile(t, filepath.Join(tdir, "other.yaml"), templateYAML("other"))
+	pins := "    profiles:\n      - roles: [developer]\n        parameters:\n          cluster: {enum: [cluster-a], default: cluster-a}\n"
+	absent := filepath.Join(dir, "absent.yaml")
+
+	profile := filepath.Join(dir, "p.yaml")
+	writeFile(t, profile, "templates:\n  - source: "+absent+"\n"+pins)
+	ml, err := loadMergedTemplates(app.NewProfileLoader(), true, true, tdir, profile)
+	require.NoError(t, err)
+	assert.Empty(t, ml.templates)
+	assert.Equal(t, app.WithheldUnresolved, ml.withheld["other"].Reason)
+	assert.Contains(t, ml.withheld["other"].Detail, absent)
+
+	// with name: only that name, the rest serves
+	writeFile(t, filepath.Join(tdir, "bucket.yaml"), bucketYAML)
+	writeFile(t, profile, "templates:\n  - source: "+absent+"\n    name: bucket\n"+pins)
+	ml, err = loadMergedTemplates(app.NewProfileLoader(), true, true, tdir, profile)
+	require.NoError(t, err)
+	require.Len(t, ml.templates, 1)
+	assert.Equal(t, "other", ml.templates[0].Metadata.Name)
+	assert.Equal(t, app.WithheldRefused, ml.withheld["bucket"].Reason)
+	assert.NotContains(t, ml.withheld, "other")
 }

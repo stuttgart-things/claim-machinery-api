@@ -326,13 +326,74 @@ func TestFilterRefused(t *testing.T) {
 	all := []*claimtemplate.ClaimTemplate{mk("a", false), mk("b", true), mk("c", false)}
 	kept, withheld := FilterRefused(all, []*ProfileResult{{Refused: map[string]string{"a": "x"}}})
 	assert.Equal(t, []string{"b", "c"}, names(kept))
-	assert.Equal(t, []string{"a"}, withheld)
+	assert.Equal(t, map[string]WithheldTemplate{"a": {Reason: WithheldRefused, Detail: "x"}}, withheld)
 
 	kept, withheld = FilterRefused(all, []*ProfileResult{{}, {Unresolved: map[string]string{"u": "x"}}})
 	assert.Equal(t, []string{"b"}, names(kept))
-	assert.Equal(t, []string{"a", "c"}, withheld)
+	require.Len(t, withheld, 2)
+	assert.Equal(t, WithheldUnresolved, withheld["a"].Reason)
+	assert.Contains(t, withheld["c"].Detail, "u")
 
 	kept, withheld = FilterRefused(all, nil)
 	assert.Len(t, kept, 3)
 	assert.Empty(t, withheld)
+}
+
+// MergeTemplate: a pinned copy is never replaced by an unpinned one;
+// pinned copies that differ conflict; equal ones merge.
+func TestMergeTemplate(t *testing.T) {
+	pinned := func(enum ...string) *claimtemplate.ClaimTemplate {
+		return &claimtemplate.ClaimTemplate{Metadata: claimtemplate.ClaimTemplateMetadata{Name: "x"}, DeploymentProfiles: true,
+			Spec: claimtemplate.ClaimTemplateSpec{Profiles: []claimtemplate.RoleProfile{{Roles: []string{"r"}, Parameters: map[string]claimtemplate.ParameterLimit{"p": {Enum: enum}}}}}}
+	}
+	plain := &claimtemplate.ClaimTemplate{Metadata: claimtemplate.ClaimTemplateMetadata{Name: "x"}}
+
+	m := map[string]*claimtemplate.ClaimTemplate{}
+	taken, conflict := MergeTemplate(m, plain)
+	assert.True(t, taken)
+	assert.Empty(t, conflict)
+	a := pinned("a")
+	taken, _ = MergeTemplate(m, a)
+	assert.True(t, taken, "pinned replaces plain")
+	taken, conflict = MergeTemplate(m, plain)
+	assert.False(t, taken, "plain never replaces pinned")
+	assert.Empty(t, conflict)
+	assert.Same(t, a, m["x"])
+	taken, conflict = MergeTemplate(m, pinned("a"))
+	assert.True(t, taken)
+	assert.Empty(t, conflict, "equal pins merge")
+	taken, conflict = MergeTemplate(m, pinned("b"))
+	assert.False(t, taken)
+	assert.Contains(t, conflict, "different deployment profiles")
+}
+
+// The object form's name: a failed entry refuses only that name (never
+// unresolved); a template with another name is refused, both names.
+func TestEntryName(t *testing.T) {
+	dir := t.TempDir()
+	tmpl := writeTemplate(t, dir, "bucket.yaml", profiledTemplateYAML)
+	pins := "    profiles:\n      - roles: [ops]\n        parameters:\n          size: {enum: [large], default: large}\n"
+
+	res, err := LoadProfileWithFunctions(writeProfile(t, dir, "templates:\n  - source: "+filepath.Join(dir, "absent.yaml")+"\n    name: bucket\n"+pins))
+	require.NoError(t, err)
+	assert.Contains(t, res.Refused, "bucket")
+	assert.Empty(t, res.Unresolved)
+
+	res, err = LoadProfileWithFunctions(writeProfile(t, dir, "templates:\n  - source: "+tmpl+"\n    name: other\n"+pins))
+	require.NoError(t, err)
+	assert.Empty(t, res.Templates)
+	assert.Contains(t, res.Refused, "other")
+	assert.Contains(t, res.Refused, "bucket")
+	assert.Contains(t, res.Missing[tmpl], "does not have the name the entry declares")
+
+	res, err = LoadProfileWithFunctions(writeProfile(t, dir, "templates:\n  - source: "+tmpl+"\n    name: bucket\n"+pins))
+	require.NoError(t, err)
+	require.Len(t, res.Templates, 1)
+	assert.True(t, res.Templates[0].DeploymentProfiles)
+
+	// a typo next to the name: still that name
+	res, err = LoadProfileWithFunctions(writeProfile(t, dir, "templates:\n  - source: "+filepath.Join(dir, "absent.yaml")+"\n    name: bucket\n    profile: []\n"))
+	require.NoError(t, err)
+	assert.Contains(t, res.Refused, "bucket")
+	assert.Empty(t, res.Unresolved)
 }

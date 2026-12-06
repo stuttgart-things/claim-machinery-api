@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 
@@ -87,6 +88,24 @@ func (l *ProfileLoader) loadProfile(ps *loadPass, profilePath string) (*ProfileR
 	}, nil
 }
 
+// WithheldTemplate is a template not served because of deployment
+// profiles (#180); /health lists it under withheldTemplates.
+type WithheldTemplate struct {
+	// Reason is "refused" (its name was refused: a failed entry with
+	// deployment profiles, or copies with different ones) or "unresolved"
+	// (an entry with deployment profiles failed before its template's name
+	// was known, so every template without deployment profiles is held).
+	Reason string `json:"reason"`
+	// Detail says which entry and why.
+	Detail string `json:"detail"`
+}
+
+// Reasons of WithheldTemplate.
+const (
+	WithheldRefused    = "refused"
+	WithheldUnresolved = "unresolved"
+)
+
 // FilterRefused removes from templates (all sources merged) what the
 // profiles refused (#180), so no copy of a refused template is served
 // without the deployment profiles meant to narrow it:
@@ -94,27 +113,38 @@ func (l *ProfileLoader) loadProfile(ps *loadPass, profilePath string) (*ProfileR
 //   - while an entry with deployment profiles is unresolved (its name never
 //     known), every template without deployment profiles: any of them could
 //     be the one it narrows. This is the closed choice; it lasts until the
-//     entry loads once (a later failure refuses by its remembered name).
+//     entry loads once (a later failure refuses by its remembered name), and
+//     an entry with `name:` is never unresolved.
 //
-// It returns the kept templates and the names withheld, sorted.
-func FilterRefused(templates []*claimtemplate.ClaimTemplate, results []*ProfileResult) ([]*claimtemplate.ClaimTemplate, []string) {
+// It returns the kept templates and the withheld ones (name => why).
+func FilterRefused(templates []*claimtemplate.ClaimTemplate, results []*ProfileResult) ([]*claimtemplate.ClaimTemplate, map[string]WithheldTemplate) {
 	refused := RefusedTemplates(results)
-	unresolved := false
+	var unresolved []string
 	for _, r := range results {
-		if len(r.Unresolved) > 0 {
-			unresolved = true
+		for e := range r.Unresolved {
+			unresolved = append(unresolved, e)
 		}
 	}
+	sort.Strings(unresolved)
 	var kept []*claimtemplate.ClaimTemplate
-	var withheld []string
+	var withheld map[string]WithheldTemplate
+	hold := func(name string, w WithheldTemplate) {
+		if withheld == nil {
+			withheld = make(map[string]WithheldTemplate)
+		}
+		withheld[name] = w
+	}
 	for _, t := range templates {
-		if _, ok := refused[t.Metadata.Name]; ok || (unresolved && !t.DeploymentProfiles) {
-			withheld = append(withheld, t.Metadata.Name)
+		if why, ok := refused[t.Metadata.Name]; ok {
+			hold(t.Metadata.Name, WithheldTemplate{Reason: WithheldRefused, Detail: why})
+			continue
+		}
+		if len(unresolved) > 0 && !t.DeploymentProfiles {
+			hold(t.Metadata.Name, WithheldTemplate{Reason: WithheldUnresolved, Detail: "entries with deployment profiles whose template name is unknown: " + strings.Join(unresolved, ", ")})
 			continue
 		}
 		kept = append(kept, t)
 	}
-	sort.Strings(withheld)
 	return kept, withheld
 }
 
@@ -174,7 +204,9 @@ func LoadMultipleProfiles(profilePaths string) ([]*ProfileResult, error) {
 }
 
 // MergeProfileResults merges multiple ProfileResults into consolidated templates, sources, and functions.
-// Duplicate function names across profiles cause an error.
+// Duplicate function names across profiles cause an error. Copies of one
+// template are merged by MergeTemplate; two copies with different
+// deployment profiles add the name to the later result's Refused.
 func MergeProfileResults(results []*ProfileResult) ([]*claimtemplate.ClaimTemplate, *functions.Registry, map[string]string, error) {
 	merged := make(map[string]*claimtemplate.ClaimTemplate)
 	importSources := make(map[string]string)
@@ -183,9 +215,15 @@ func MergeProfileResults(results []*ProfileResult) ([]*claimtemplate.ClaimTempla
 
 	for _, r := range results {
 		for i, t := range r.Templates {
-			WarnOverride(merged[t.Metadata.Name], t)
-			merged[t.Metadata.Name] = t
-			if i < len(r.Sources) {
+			replaced, conflict := MergeTemplate(merged, t)
+			if conflict != "" {
+				// FilterRefused withholds the name from every source
+				if r.Refused == nil {
+					r.Refused = make(map[string]string)
+				}
+				r.Refused[t.Metadata.Name] = conflict
+			}
+			if replaced && i < len(r.Sources) {
 				importSources[t.Metadata.Name] = r.Sources[i]
 			}
 		}
@@ -208,12 +246,29 @@ func MergeProfileResults(results []*ProfileResult) ([]*claimtemplate.ClaimTempla
 	return templates, functions.NewRegistry(allFuncDefs), importSources, nil
 }
 
-// WarnOverride logs when next replaces prev (same metadata.name) and prev
-// had deployment profiles that next lacks (#180): the later copy is served
-// without them.
-func WarnOverride(prev, next *claimtemplate.ClaimTemplate) {
-	if prev != nil && prev.DeploymentProfiles && !next.DeploymentProfiles {
-		log.Printf("⚠️  template %s: a later copy without deployment profiles (profile %q) overrides the one with them (profile %q)", next.Metadata.Name, next.Metadata.Profile, prev.Metadata.Profile)
+// MergeTemplate puts t into merged under its metadata.name, by the rule
+// for two copies of one template (#180), and reports whether t was taken:
+//   - a copy with deployment profiles is never replaced by one without:
+//     the pinned copy stays (closed), with a warning;
+//   - two copies with different deployment profiles: conflict (the name is
+//     to be refused, the reason returned);
+//   - otherwise the later copy wins, as before.
+func MergeTemplate(merged map[string]*claimtemplate.ClaimTemplate, t *claimtemplate.ClaimTemplate) (bool, string) {
+	prev := merged[t.Metadata.Name]
+	switch {
+	case prev == nil || !prev.DeploymentProfiles:
+		merged[t.Metadata.Name] = t
+		return true, ""
+	case !t.DeploymentProfiles:
+		log.Printf("⚠️  template %s: a later copy without deployment profiles (profile %q) is ignored, the one with them (profile %q) stays", t.Metadata.Name, t.Metadata.Profile, prev.Metadata.Profile)
+		return false, ""
+	case !reflect.DeepEqual(prev.Spec.Profiles, t.Spec.Profiles):
+		why := fmt.Sprintf("two copies with different deployment profiles (profiles %q and %q)", prev.Metadata.Profile, t.Metadata.Profile)
+		log.Printf("⚠️  template %s: %s: refused", t.Metadata.Name, why)
+		return false, why
+	default:
+		merged[t.Metadata.Name] = t
+		return true, ""
 	}
 }
 
@@ -432,11 +487,21 @@ func (l *ProfileLoader) loadTemplateEntries(ps *loadPass, p *profileYAML) entrie
 		if !entry.narrows() {
 			return
 		}
-		if name := l.names[entry.Source]; entry.Source != "" && name != "" {
+		// the declared name and the one last read from the source, if any
+		var names []string
+		if entry.Name != "" {
+			names = append(names, entry.Name)
+		}
+		if n := l.names[entry.Source]; entry.Source != "" && n != "" && n != entry.Name {
+			names = append(names, n)
+		}
+		if len(names) > 0 {
 			if res.refused == nil {
 				res.refused = make(map[string]string)
 			}
-			res.refused[name] = fmt.Sprintf("%s: %v", entry.key(), err)
+			for _, n := range names {
+				res.refused[n] = fmt.Sprintf("%s: %v", entry.key(), err)
+			}
 			return
 		}
 		if res.unresolved == nil {
@@ -497,6 +562,12 @@ func (l *ProfileLoader) loadTemplateEntries(ps *loadPass, p *profileYAML) entrie
 			continue
 		}
 		l.names[e] = tmpl.Metadata.Name
+		if entry.Name != "" && entry.Name != tmpl.Metadata.Name {
+			merr := fmt.Errorf("template %s does not have the name the entry declares (name: %s)", tmpl.Metadata.Name, entry.Name)
+			log.Printf("⚠️  refuse template %s: %v (not served)", e, merr)
+			fail(entry, merr)
+			continue
+		}
 		if perr := entry.applyProfiles(tmpl); perr != nil {
 			log.Printf("⚠️  refuse template %s: %v (not served)", e, perr)
 			fail(entry, perr)

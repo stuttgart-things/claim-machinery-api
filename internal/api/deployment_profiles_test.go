@@ -138,3 +138,17 @@ func TestHealthShowsTemplatesWithDeploymentProfiles(t *testing.T) {
 	s2, _ := newViewServer(t, nil)
 	assert.NotContains(t, read(s2), "templatesWithDeploymentProfiles")
 }
+
+// /health lists withheld templates with their reason.
+func TestHealthShowsWithheldTemplates(t *testing.T) {
+	s, _ := newViewServer(t, nil)
+	w := apiGet(s, "/health")
+	assert.NotContains(t, w.Body.String(), "withheldTemplates")
+
+	s.SetWithheldTemplates(map[string]app.WithheldTemplate{"bucket": {Reason: app.WithheldRefused, Detail: "x"}})
+	w = apiGet(s, "/health")
+	require.Equal(t, http.StatusOK, w.Code)
+	var h map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &h))
+	assert.JSONEq(t, `{"bucket":{"reason":"refused","detail":"x"}}`, string(h["withheldTemplates"]))
+}

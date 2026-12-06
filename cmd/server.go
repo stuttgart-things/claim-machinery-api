@@ -154,15 +154,16 @@ func runServer(cmd *cobra.Command, args []string) error {
 			importSources[t.Metadata.Name] = templatesDir
 		}
 	} else {
-		final, mergedReg, sources, missing, stale, err2 := loadMergedTemplates(loader, true, enableTemplatesDir, templatesDir, profilePath)
+		ml, err2 := loadMergedTemplates(loader, true, enableTemplatesDir, templatesDir, profilePath)
 		switch {
 		case err2 == nil:
-			importSources = sources
-			server, err = api.NewServerWithTemplates(final)
+			importSources = ml.sources
+			server, err = api.NewServerWithTemplates(ml.templates)
 			if err == nil {
-				server.SetFunctions(mergedReg)
-				server.SetMissingTemplates(missing)
-				server.SetStaleTemplates(stale)
+				server.SetFunctions(ml.reg)
+				server.SetMissingTemplates(ml.missing)
+				server.SetStaleTemplates(ml.stale)
+				server.SetWithheldTemplates(ml.withheld)
 			}
 		case !anyRemote(profilePaths):
 			// Local profiles only: a failure is a config error, not a blip.
@@ -171,12 +172,11 @@ func runServer(cmd *cobra.Command, args []string) error {
 			// A remote profile could not be fetched (e.g. DNS not up yet after a
 			// CNI restart). Start without it, report not-ready on /ready, and
 			// keep retrying in the background instead of exiting into a crash
-			// loop (#107).
-			log.Printf("⚠️  failed to load templates from profiles: %v (starting without them, retrying in background)", err2)
-			for _, t := range dirTemplates {
-				importSources[t.Metadata.Name] = templatesDir
-			}
-			server, err = api.NewServerWithTemplates(dirTemplates)
+			// loop (#107). The catalog stays empty meanwhile, also without
+			// the templates dir: the profile may pin some of its templates
+			// with deployment profiles (#180), which are not known yet.
+			log.Printf("⚠️  failed to load templates from profiles: %v (starting with an empty catalog, retrying in background)", err2)
+			server, err = api.NewServerWithTemplates(nil)
 			if err == nil {
 				server.SetProfilesPending(true)
 			}
@@ -402,7 +402,7 @@ func retryProfileLoad(stopCh <-chan struct{}, server *api.Server, loader *app.Pr
 			return false
 		case <-time.After(backoff):
 		}
-		templates, reg, sources, missing, stale, err := loadMergedTemplates(loader, true, enableTemplatesDir, templatesDir, profilePath)
+		ml, err := loadMergedTemplates(loader, true, enableTemplatesDir, templatesDir, profilePath)
 		if err != nil {
 			backoff *= 2
 			if backoff > maxBackoff {
@@ -411,14 +411,11 @@ func retryProfileLoad(stopCh <-chan struct{}, server *api.Server, loader *app.Pr
 			log.Printf("[profiles] load attempt %d failed: %v (next in %s)", attempt, err, backoff)
 			continue
 		}
-		server.UpdateTemplatesAndFunctions(templates, reg)
-		server.SetImportSources(sources)
-		server.SetMissingTemplates(missing)
-		server.SetStaleTemplates(stale)
+		ml.apply(server)
 		server.SetProfilesPending(false)
 		server.LogTemplatesWithoutOrderRoles()
 		server.LogTemplatesWithDeploymentProfiles()
-		printSection(fmt.Sprintf("📦 Templates (%d loaded after %d retries)", len(templates), attempt))
+		printSection(fmt.Sprintf("📦 Templates (%d loaded after %d retries)", len(ml.templates), attempt))
 		printTemplateTable(server.TemplateSources())
 		return true
 	}
@@ -483,7 +480,7 @@ func watchProfilesForReload(stopCh <-chan struct{}, server *api.Server, loader *
 				log.Printf("[auto-reload] fetching %d failed template(s) again: %s", len(due), strings.Join(due, ", "))
 			}
 
-			templates, reg, sources, missing, stale, err := loadMergedTemplates(loader, changed, enableTemplatesDir, templatesDir, profilePath)
+			ml, err := loadMergedTemplates(loader, changed, enableTemplatesDir, templatesDir, profilePath)
 			if err != nil {
 				log.Printf("[auto-reload] reload failed: %v (keeping previous)", err)
 				continue
@@ -492,16 +489,14 @@ func watchProfilesForReload(stopCh <-chan struct{}, server *api.Server, loader *
 				lastHashes[p] = h
 			}
 
-			server.UpdateTemplatesAndFunctions(templates, reg)
-			server.SetImportSources(sources)
-			server.SetMissingTemplates(missing)
+			ml.apply(server)
 			server.LogTemplatesWithoutOrderRoles()
 			server.LogTemplatesWithDeploymentProfiles()
-			server.SetStaleTemplates(stale)
-			for e, st := range stale {
+			templates := ml.templates
+			for e, st := range ml.stale {
 				log.Printf("[auto-reload] template %s (%s) served from its last good content: %s", st.Template, e, st.Error)
 			}
-			for e, why := range missing {
+			for e, why := range ml.missing {
 				log.Printf("[auto-reload] template %s still missing: %s", e, why)
 			}
 
@@ -552,30 +547,52 @@ func watchProfilesForReload(stopCh <-chan struct{}, server *api.Server, loader *
 	}
 }
 
+// mergedLoad is one load of the templates dir and the profiles, merged.
+type mergedLoad struct {
+	templates []*claimtemplate.ClaimTemplate
+	reg       *functions.Registry
+	// sources is template name => import path (file or URL)
+	sources map[string]string
+	// missing are the profile template entries that could not be fetched or
+	// loaded (entry => error), stale the ones served from their last good
+	// content, withheld the templates not served because of deployment
+	// profiles (#180)
+	missing  map[string]string
+	stale    map[string]app.StaleTemplate
+	withheld map[string]app.WithheldTemplate
+}
+
+// apply swaps the load into a running server.
+func (ml mergedLoad) apply(server *api.Server) {
+	server.UpdateTemplatesAndFunctions(ml.templates, ml.reg)
+	server.SetImportSources(ml.sources)
+	server.SetMissingTemplates(ml.missing)
+	server.SetStaleTemplates(ml.stale)
+	server.SetWithheldTemplates(ml.withheld)
+}
+
 // loadMergedTemplates loads and merges templates from directory and multiple profiles,
-// replicating the startup merge logic. Also returns the function registry, the
-// import sources and the profile template entries that could not be fetched
-// (entry => error) or are served from their last good content (stale).
+// replicating the startup merge logic (see mergedLoad).
 // full fetches every remote template entry; otherwise only
 // the failed ones that are due (see app.ProfileLoader).
-func loadMergedTemplates(loader *app.ProfileLoader, full bool, enableTemplatesDir bool, templatesDir, profilePath string) ([]*claimtemplate.ClaimTemplate, *functions.Registry, map[string]string, map[string]string, map[string]app.StaleTemplate, error) {
+func loadMergedTemplates(loader *app.ProfileLoader, full bool, enableTemplatesDir bool, templatesDir, profilePath string) (mergedLoad, error) {
 	var dirTemplates []*claimtemplate.ClaimTemplate
 	if enableTemplatesDir {
 		var err error
 		dirTemplates, err = app.LoadAllTemplates(templatesDir)
 		if err != nil {
-			return nil, nil, nil, nil, nil, fmt.Errorf("load templates from dir: %w", err)
+			return mergedLoad{}, fmt.Errorf("load templates from dir: %w", err)
 		}
 	}
 
 	profileResults, err := loader.LoadMultipleProfiles(profilePath, full)
 	if err != nil {
-		return nil, nil, nil, nil, nil, fmt.Errorf("load templates from profiles: %w", err)
+		return mergedLoad{}, fmt.Errorf("load templates from profiles: %w", err)
 	}
 
 	profileTemplates, mergedReg, profileSources, err := app.MergeProfileResults(profileResults)
 	if err != nil {
-		return nil, nil, nil, nil, nil, fmt.Errorf("merge profiles: %w", err)
+		return mergedLoad{}, fmt.Errorf("merge profiles: %w", err)
 	}
 
 	merged := make(map[string]*claimtemplate.ClaimTemplate)
@@ -584,9 +601,12 @@ func loadMergedTemplates(loader *app.ProfileLoader, full bool, enableTemplatesDi
 		merged[t.Metadata.Name] = t
 		importSources[t.Metadata.Name] = templatesDir
 	}
+	// profile copies override dir copies; a copy with deployment profiles
+	// is never replaced by one without (#180, app.MergeTemplate)
 	for _, t := range profileTemplates {
-		app.WarnOverride(merged[t.Metadata.Name], t)
-		merged[t.Metadata.Name] = t
+		if taken, _ := app.MergeTemplate(merged, t); !taken {
+			continue
+		}
 		if src, ok := profileSources[t.Metadata.Name]; ok {
 			importSources[t.Metadata.Name] = src
 		}
@@ -600,13 +620,23 @@ func loadMergedTemplates(loader *app.ProfileLoader, full bool, enableTemplatesDi
 	// served from no source: the templates dir or another profile would
 	// serve it without the profiles meant to narrow it
 	result, withheld := app.FilterRefused(all, profileResults)
-	if len(withheld) > 0 {
-		log.Printf("⚠️  not served, refused for deployment profiles (#180): %s", strings.Join(withheld, ", "))
+	names := make([]string, 0, len(withheld))
+	for n := range withheld {
+		names = append(names, n)
 	}
-	for _, n := range withheld {
+	sort.Strings(names)
+	for _, n := range names {
+		log.Printf("⚠️  template %s not served (%s): %s", n, withheld[n].Reason, withheld[n].Detail)
 		delete(importSources, n)
 	}
-	return result, mergedReg, importSources, app.MissingTemplates(profileResults), app.StaleTemplates(profileResults), nil
+	return mergedLoad{
+		templates: result,
+		reg:       mergedReg,
+		sources:   importSources,
+		missing:   app.MissingTemplates(profileResults),
+		stale:     app.StaleTemplates(profileResults),
+		withheld:  withheld,
+	}, nil
 }
 
 // profileHash returns a SHA-256 hex digest over a profile and every template
