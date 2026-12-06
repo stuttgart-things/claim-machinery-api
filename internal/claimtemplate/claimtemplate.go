@@ -13,6 +13,11 @@ type ClaimTemplate struct {
 	Kind       string                `yaml:"kind" json:"kind"`
 	Metadata   ClaimTemplateMetadata `yaml:"metadata" json:"metadata"`
 	Spec       ClaimTemplateSpec     `yaml:"spec" json:"spec"`
+
+	// DeploymentProfiles is true when spec.profiles came from the
+	// deployment's profile file instead of the template (#180): set at load
+	// time, never read from a template file; /health lists these templates.
+	DeploymentProfiles bool `yaml:"-" json:"-"`
 }
 
 type ClaimTemplateMetadata struct {

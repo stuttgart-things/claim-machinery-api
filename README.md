@@ -438,6 +438,11 @@ profile) makes the template **invalid**: it is not loaded, the loader logs
 why, and `GET /health` lists it under `invalidTemplates` (still 200: the other
 templates serve).
 
+Profiles that pin deployment-specific values can live in the deployment's
+profile file instead of the template: an entry `{source, profiles}` replaces
+the template's `spec.profiles` (#180, see *Template Profile* below and
+[docs/template-spec.md](docs/template-spec.md#role-profiles-from-the-profile-file-180)).
+
 **The effective schema per caller.** With order auth on, the read endpoints
 answer per caller (and say so with `Vary: Authorization`):
 
@@ -752,6 +757,19 @@ EOF
 ```
 
 The optional `name` field identifies the profile. If omitted, the filename is used (e.g. `profile` for `profile.yaml`).
+
+A template entry can also be an object that attaches role profiles to the template, so a shared module template stays generic and the deployment keeps its own pins (#180):
+
+```yaml
+templates:
+  - source: https://example.com/templates/bucket.yaml
+    profiles:                       # replace the template's spec.profiles
+      - roles: [developer]
+        parameters:
+          management_cluster: {enum: [cluster-a], default: cluster-a}
+```
+
+These deployment profiles **replace** the template's own `spec.profiles` and are checked by the same rules. An invalid one (or an unknown key in the entry) means the template is not served at all: the entry is listed under `missingTemplates` in `GET /health`, never served without its profiles. Served templates with deployment profiles are listed under `templatesWithDeploymentProfiles`. A change to them is picked up by the auto-reload. See [docs/template-spec.md](docs/template-spec.md#role-profiles-from-the-profile-file-180).
 
 ```bash
 export TEMPLATE_PROFILE_PATH=/absolute/path/to/profile.yaml

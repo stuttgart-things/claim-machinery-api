@@ -283,6 +283,12 @@ func (s *Server) TemplateNames() []string {
 	return names
 }
 
+// Template returns the loaded template of that name as stored (not a
+// caller's view), or nil.
+func (s *Server) Template(name string) *claimtemplate.ClaimTemplate {
+	return s.getTemplateMap()[name]
+}
+
 // SetImportSources records where each template was imported from (file path or URL).
 func (s *Server) SetImportSources(sources map[string]string) {
 	s.mu.Lock()
@@ -380,6 +386,27 @@ func (s *Server) TemplatesWithoutOrderRoles() []string {
 	return out
 }
 
+// TemplatesWithDeploymentProfiles returns the sorted names of the loaded
+// templates whose spec.profiles come from the deployment's profile file
+// instead of the template (#180).
+func (s *Server) TemplatesWithDeploymentProfiles() []string {
+	var out []string
+	for _, t := range s.sortedTemplates() {
+		if t.DeploymentProfiles {
+			out = append(out, t.Metadata.Name)
+		}
+	}
+	return out
+}
+
+// LogTemplatesWithDeploymentProfiles logs the templates whose role profiles
+// come from the profile file (#180), at start and after every reload.
+func (s *Server) LogTemplatesWithDeploymentProfiles() {
+	if names := s.TemplatesWithDeploymentProfiles(); len(names) > 0 {
+		log.Printf("[profiles] templates with deployment profiles (replacing spec.profiles): %s", strings.Join(names, ", "))
+	}
+}
+
 // withoutOrderRolesMode is who may order a template without orderRoles,
 // for logs and /health: "admin" or "any"; "" while order auth is off.
 func (s *Server) withoutOrderRolesMode() string {
@@ -436,6 +463,12 @@ func (s *Server) healthCheck(w http.ResponseWriter, r *http.Request) {
 	// the catalog, served from their last good content (#167)
 	if stale := s.StaleTemplates(); len(stale) > 0 {
 		body["staleTemplates"] = stale
+	}
+	// templates whose role profiles come from the deployment's profile
+	// file and replace their spec.profiles (#180); one whose deployment
+	// profiles are invalid is not served and is under missingTemplates
+	if names := s.TemplatesWithDeploymentProfiles(); len(names) > 0 {
+		body["templatesWithDeploymentProfiles"] = names
 	}
 	// templates without orderRoles and who may order them (#170), so the
 	// effect of AUTH_TEMPLATES_WITHOUT_ORDER_ROLES can be checked before and

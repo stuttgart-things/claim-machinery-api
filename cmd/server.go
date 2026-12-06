@@ -197,6 +197,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 	tplSources := server.TemplateSources()
 	printSection(fmt.Sprintf("📦 Templates (%d loaded)", len(tplSources)))
 	printTemplateTable(tplSources)
+	server.LogTemplatesWithDeploymentProfiles()
 
 	// --- Notifications -----------------------------------------------------------
 	homerunCfg := notify.LoadHomerunConfig()
@@ -416,6 +417,7 @@ func retryProfileLoad(stopCh <-chan struct{}, server *api.Server, loader *app.Pr
 		server.SetStaleTemplates(stale)
 		server.SetProfilesPending(false)
 		server.LogTemplatesWithoutOrderRoles()
+		server.LogTemplatesWithDeploymentProfiles()
 		printSection(fmt.Sprintf("📦 Templates (%d loaded after %d retries)", len(templates), attempt))
 		printTemplateTable(server.TemplateSources())
 		return true
@@ -494,6 +496,7 @@ func watchProfilesForReload(stopCh <-chan struct{}, server *api.Server, loader *
 			server.SetImportSources(sources)
 			server.SetMissingTemplates(missing)
 			server.LogTemplatesWithoutOrderRoles()
+			server.LogTemplatesWithDeploymentProfiles()
 			server.SetStaleTemplates(stale)
 			for e, st := range stale {
 				log.Printf("[auto-reload] template %s (%s) served from its last good content: %s", st.Template, e, st.Error)
@@ -585,6 +588,17 @@ func loadMergedTemplates(loader *app.ProfileLoader, full bool, enableTemplatesDi
 		merged[t.Metadata.Name] = t
 		if src, ok := profileSources[t.Metadata.Name]; ok {
 			importSources[t.Metadata.Name] = src
+		}
+	}
+
+	// a template refused for its deployment profiles (#180) is served from
+	// no source: the templates dir or another profile would serve it
+	// without the profiles meant to narrow it
+	for name, why := range app.RefusedTemplates(profileResults) {
+		if _, ok := merged[name]; ok {
+			log.Printf("⚠️  template %s not served: %s", name, why)
+			delete(merged, name)
+			delete(importSources, name)
 		}
 	}
 

@@ -40,6 +40,8 @@ spec:
 | `source` | string | ✅ | OCI registry path for KCL module (e.g., `oci://ghcr.io/org/module`) |
 | `tag` | string | ❌ | Version tag for the OCI module |
 | `parameters` | array[Parameter] | ❌ | Template parameter definitions |
+| `orderRoles` | array[string] | ❌ | Roles of which the orderer needs one (with order auth) |
+| `profiles` | array[RoleProfile] | ❌ | Role profiles narrowing the form per role; a profile file entry can replace them (see [Role Profiles from the Profile File](#role-profiles-from-the-profile-file-180)) |
 
 ## Parameter Fields
 
@@ -195,6 +197,55 @@ For enum parameters, enable random selection from available options:
 - CLI tools add "🎲 Random" as first option in dropdown
 - When selected, a random value from enum list is chosen
 - Useful for load distribution, testing, or when specific choice doesn't matter
+
+### Role Profiles from the Profile File (#180)
+
+Role profiles (`spec.profiles`, see the README's *Role profiles*) narrow a
+template's form per role. The values they pin (a cluster name, the GitOps
+path orders go to, a provider config) usually belong to one deployment, not
+to the shared module the template comes from. A deployment can therefore
+attach profiles to a template entry in its profile file
+(`TEMPLATE_PROFILE_PATH`), and the module template stays generic.
+
+A template entry is either a plain string (a local path or URL, as before)
+or an object with `source` and `profiles`:
+
+```yaml
+templates:
+  - https://example.com/templates/volumeclaim.yaml      # plain: the template's own spec.profiles
+  - source: https://example.com/templates/bucket.yaml   # object form
+    profiles:
+      - roles: [developer]
+        parameters:
+          management_cluster: {enum: [cluster-a], default: cluster-a}
+          source_path: {pattern: "^orders/dev-[a-z0-9-]+\\.yaml$"}
+      - roles: ["*"]
+        parameters:
+          management_cluster: {fixed: cluster-a}
+```
+
+**Semantics:**
+- **Replace, no merge.** The entry's `profiles` replace the template's own
+  `spec.profiles` completely. They apply in the list, the detail, orders
+  (API, order as PR, UI) and `whoami` exactly like profiles in the template.
+- An object entry without `profiles` (or with an empty list) keeps the
+  template's own `spec.profiles`; it cannot remove them.
+- **Same validation as in the template.** Every rule of `spec.profiles`
+  applies (only narrow, known parameters, roles set, nothing after `"*"`).
+  The object form is read strictly: an unknown key (e.g. `profile:`,
+  `paramters:`, `enumm:`) is an error, never a silently dropped limit.
+- **An invalid entry is not served.** Invalid profiles, or an entry that
+  does not parse, make that entry fail like a failed fetch: it is logged,
+  listed under `missingTemplates` in `GET /health`, and the template is not
+  served, also not from the templates directory or another profile under
+  the same `metadata.name`. A template never goes out without the profiles
+  meant to narrow it. The other entries load as usual.
+- `GET /health` lists the served templates whose profiles come from the
+  profile file under `templatesWithDeploymentProfiles` (sorted names); the
+  log says the same at start and after every reload.
+- **Auto-reload.** The profiles are part of the profile file, so changing
+  them is a profile change: the next reload tick picks it up, like a change
+  of the template list.
 
 ## Complete Example Template
 
@@ -431,6 +482,7 @@ Always add:
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 0.5.0 | 2026-12-06 | Profile file entries in object form `{source, profiles}`: deployment profiles replace `spec.profiles` (#180) |
 | 0.4.0 | 2026-11-11 | Added `showWhen` and `enumWhen`; API validates parameters (400 with fields) (#135) |
 | 0.3.0 | 2026-03-19 | Added `profile` metadata field for multi-profile support |
 | 0.2.0 | 2026-01-25 | Added `hidden` and `allowRandom` fields |
