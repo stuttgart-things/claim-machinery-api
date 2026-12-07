@@ -192,7 +192,8 @@ func TestViewDeveloper(t *testing.T) {
 		assert.Nil(t, vm.Spec.Profiles)
 		assert.Equal(t, []string{"small", "medium"}, paramOf(vm, "size").Enum)
 		lab := paramOf(vm, "lab")
-		assert.True(t, lab.Hidden && lab.Fixed)
+		assert.True(t, lab.Fixed)
+		assert.False(t, lab.Hidden, "profile fixed is not hidden (#179)")
 		assert.Equal(t, "a", lab.Default)
 		assert.Equal(t, 20, *paramOf(vm, "name").MaxLength)
 		// the owners it may order for (#147) still come with the view

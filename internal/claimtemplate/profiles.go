@@ -29,7 +29,8 @@ type ParameterLimit struct {
 	// Enum is the allowed values: a subset of the template's enum (or a new
 	// enum for a free parameter). It intersects what enumWhen allows.
 	Enum []string `yaml:"enum,omitempty" json:"enum,omitempty"`
-	// Fixed sets the value and hides the field; another value is refused.
+	// Fixed sets the value; the field is shown read-only and another value
+	// is refused.
 	// It must be a value the template allows.
 	Fixed interface{} `yaml:"fixed,omitempty" json:"fixed,omitempty"`
 	// Hidden hides the field and takes the template's default; another

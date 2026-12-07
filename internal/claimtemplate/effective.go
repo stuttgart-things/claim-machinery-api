@@ -12,9 +12,10 @@ import (
 //
 // Per limited parameter:
 //   - enum: the profile's enum (clients intersect it with enumWhen)
-//   - fixed: hidden, default = the value, fixed: true (a string also gets
-//     enum: [value])
-//   - hidden: hidden, keeps the template's default, fixed: true
+//   - fixed: fixed: true, default = the value (a string also gets
+//     enum: [value]); not hidden: clients show it read-only (#179)
+//   - hidden: hidden and fixed: true, keeps the template's default; clients
+//     do not show it
 //   - default: the profile's default
 //   - pattern: the template's pattern when it has none, else
 //     profilePattern (both apply)
@@ -43,7 +44,7 @@ func applyLimit(p Parameter, l ParameterLimit) Parameter {
 		p.Default = l.Default
 	}
 	if l.Fixed != nil {
-		p.Hidden, p.Fixed, p.Default = true, true, l.Fixed
+		p.Fixed, p.Default = true, l.Fixed
 		if p.Type == "" || p.Type == "string" {
 			p.Enum = []string{fmt.Sprint(l.Fixed)}
 		}

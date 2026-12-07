@@ -310,7 +310,8 @@ func TestOrderProfileUI(t *testing.T) {
 	fwd := []string{"X-Forwarded-User", "patrick@sthings.example", "X-Forwarded-Groups", "backstage-developer"}
 
 	body := serve(s, http.MethodGet, "/ui/templates/vm", nil, fwd...).Body.String()
-	assert.NotContains(t, body, `name="lab"`, "a fixed field is not in the form")
+	// a fixed field is shown read-only, a hidden one not at all (#179)
+	assert.Contains(t, body, `<input id="p-lab" name="lab" type="text" value="a" readonly`)
 	assert.Contains(t, body, `<option value="medium"`)
 	assert.NotContains(t, body, `<option value="large"`)
 
@@ -320,7 +321,7 @@ func TestOrderProfileUI(t *testing.T) {
 	assert.Nil(t, *got)
 
 	form.Set("size", "small")
-	form.Set("lab", "b") // not in the form; never taken from it
+	form.Set("lab", "b") // read-only in the form; never taken from it
 	w = serve(s, http.MethodPost, "/ui/templates/vm/render", form, append(fwd, "HX-Request", "true")...)
 	require.False(t, strings.Contains(w.Body.String(), "not allowed"), w.Body.String())
 	assert.Equal(t, "a", (*got)["lab"])
@@ -396,4 +397,20 @@ func TestOrderProfileCoerce(t *testing.T) {
 
 	w = apiOrder(s, vm2Order, orderJSON(map[string]interface{}{"name": "web", "access_modes": "[a,"}), "Authorization", dev)
 	assert.Equal(t, "must be a list of strings", paramErrorOf(t, w.Code, w.Body).Fields["access_modes"])
+}
+
+// A profile hidden field stays out of the UI form and keeps the template's
+// default; a profile fixed one is shown read-only (#179).
+func TestOrderProfileUIHidden(t *testing.T) {
+	s, _, got := newProfileOrderServer(t, func(c *auth.Config) { c.TrustForwardedUser = true })
+	fwd := []string{"X-Forwarded-User", "patrick@sthings.example", "X-Forwarded-Groups", "backstage-developer"}
+
+	body := serve(s, http.MethodGet, "/ui/templates/vm2", nil, fwd...).Body.String()
+	assert.NotContains(t, body, `name="zone"`, "a hidden field is not in the form")
+	assert.NotContains(t, body, "readonly", "no field of vm2 is fixed for the developer")
+
+	form := url.Values{"_action": {"order"}, "name": {"web"}, "zone": {"z2"}}
+	w := serve(s, http.MethodPost, "/ui/templates/vm2/render", form, append(fwd, "HX-Request", "true")...)
+	require.NotNil(t, *got, w.Body.String())
+	assert.Equal(t, "z1", (*got)["zone"])
 }

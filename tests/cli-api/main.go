@@ -49,6 +49,7 @@ type Parameter struct {
 	Enum        []string    `json:"enum,omitempty"`
 	Pattern     string      `json:"pattern,omitempty"`
 	Hidden      bool        `json:"hidden,omitempty"`
+	Fixed       bool        `json:"fixed,omitempty"`
 	AllowRandom bool        `json:"allowRandom,omitempty"`
 	Multiselect bool        `json:"multiselect,omitempty"`
 }
@@ -153,8 +154,9 @@ func main() {
 	var currentFields []huh.Field
 
 	for _, p := range tmpl.Spec.Parameters {
-		// Skip hidden parameters - they use their default value
-		if p.Hidden {
+		// Skip hidden and fixed (role profile, #179) parameters - they use
+		// their default value
+		if p.Hidden || p.Fixed {
 			defaultVal := ""
 			if p.Default != nil {
 				defaultVal = fmt.Sprintf("%v", p.Default)

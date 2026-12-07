@@ -38,6 +38,9 @@
             </select>
             <small>You or one of your groups.</small>
             {{end}}
+            {{else if eq .Widget "fixed"}}
+            <input id="p-{{.Name}}" name="{{.Name}}" type="text" value="{{.Value}}" readonly aria-readonly="true">
+            <small>Fixed for your role.</small>
             {{else if eq .Widget "boolean"}}
             <select id="p-{{.Name}}" name="{{.Name}}">
                 <option value="true"{{if eq .Value "true"}} selected{{end}}>true</option>
