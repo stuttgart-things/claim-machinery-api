@@ -306,6 +306,20 @@ func TestNameCacheExpires(t *testing.T) {
 	assert.LessOrEqual(t, len(a.names), maxCachedNames)
 }
 
+// AUTH_REQUIRE_ROLE_COVERAGE: off by default, a boolean, anything else
+// fails at startup.
+func TestLoadConfigRequireRoleCoverage(t *testing.T) {
+	for in, want := range map[string]bool{"": false, "false": false, "off": false, "true": true, " on ": true, "yes": true} {
+		t.Setenv(EnvRequireRoleCoverage, in)
+		cfg, err := LoadConfig()
+		require.NoError(t, err, in)
+		assert.Equal(t, want, cfg.RequireRoleCoverage, in)
+	}
+	t.Setenv(EnvRequireRoleCoverage, "maybe")
+	_, err := LoadConfig()
+	assert.ErrorContains(t, err, EnvRequireRoleCoverage)
+}
+
 // AUTH_TEMPLATES_WITHOUT_ORDER_ROLES (#170): empty is any, any/admin in any
 // case, everything else fails at startup.
 func TestLoadConfigTemplatesWithoutOrderRoles(t *testing.T) {

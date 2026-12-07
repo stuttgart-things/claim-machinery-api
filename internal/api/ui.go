@@ -383,7 +383,7 @@ func (s *Server) uiRender(w http.ResponseWriter, r *http.Request) {
 	params, err := formParams(oc.eff, oc.base, r.PostForm)
 	if err == nil && result.Ordered {
 		var refused *orderRefused
-		if params, refused = s.bindIdentity(oc.eff, params, id); refused != nil {
+		if params, refused = s.bindIdentity(oc, params, id); refused != nil {
 			result.ErrorTitle = "Order not allowed"
 			result.Error = refused.msg
 			if r.Header.Get("HX-Request") != "true" {
@@ -400,7 +400,7 @@ func (s *Server) uiRender(w http.ResponseWriter, r *http.Request) {
 	if err == nil && !result.Ordered && s.auth != nil && hasIdentityParams(tmpl) {
 		if caller == nil {
 			result.Note = "Owner and requested-by are set from your login when you order."
-		} else if bound, refused := s.bindIdentity(oc.eff, params, caller); refused != nil {
+		} else if bound, refused := s.bindIdentity(oc, params, caller); refused != nil {
 			result.Note = "An order would be refused: " + refused.msg
 		} else {
 			params = bound

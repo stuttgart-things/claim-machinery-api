@@ -93,9 +93,10 @@ func profileOf(tmpl *claimtemplate.ClaimTemplate, cfg auth.Config, id auth.Ident
 }
 
 // mayOrder reports whether the reader may order tmpl, as the order would
-// decide: one of AUTH_ORDER_ROLES and the template's orderRoles (or admin).
+// decide: one of AUTH_ORDER_ROLES and the template's orderRoles (or admin),
+// and with AUTH_REQUIRE_ROLE_COVERAGE a profile that applies.
 func (rd reader) mayOrder(tmpl *claimtemplate.ClaimTemplate, cfg auth.Config) bool {
-	return rd.orderRole && cfg.MayOrder(*rd.id, tmpl.Spec.OrderRoles)
+	return rd.orderRole && mayOrderTemplate(tmpl, cfg, *rd.id)
 }
 
 // view is tmpl as the authenticated reader sees it.

@@ -49,6 +49,9 @@ const (
 	// EnvTemplatesWithoutOrderRoles decides who may order a template without
 	// spec.orderRoles (#170): WithoutOrderRolesAny or WithoutOrderRolesAdmin.
 	EnvTemplatesWithoutOrderRoles = "AUTH_TEMPLATES_WITHOUT_ORDER_ROLES"
+	// EnvRequireRoleCoverage makes a non-admin caller no role profile of a
+	// template applies to fail closed instead of getting the full template.
+	EnvRequireRoleCoverage = "AUTH_REQUIRE_ROLE_COVERAGE"
 )
 
 // Values of AUTH_TEMPLATES_WITHOUT_ORDER_ROLES (#170).
@@ -129,6 +132,12 @@ type Config struct {
 	// may order a template without spec.orderRoles: WithoutOrderRolesAny
 	// ("" means the same) or WithoutOrderRolesAdmin (#170). See MayOrder.
 	TemplatesWithoutOrderRoles string
+	// RequireRoleCoverage (AUTH_REQUIRE_ROLE_COVERAGE, default off): a
+	// non-admin caller to whom no role profile of a template applies (no
+	// profile names one of its roles, no "*" profile) may not order the
+	// template, instead of ordering it with the full form. Off, such a
+	// caller gets the full template as before.
+	RequireRoleCoverage bool
 }
 
 // Enabled reports whether orders need authentication.
@@ -152,6 +161,10 @@ func LoadConfig() (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("%s: %w", EnvTemplatesWithoutOrderRoles, err)
 	}
+	requireRoleCoverage, err := parseBool(os.Getenv(EnvRequireRoleCoverage))
+	if err != nil {
+		return Config{}, fmt.Errorf("%s: %w", EnvRequireRoleCoverage, err)
+	}
 	return Config{
 		AdminRoles:         SplitList(os.Getenv(EnvAdminRoles)),
 		RoleGroups:         roleGroups,
@@ -165,6 +178,7 @@ func LoadConfig() (Config, error) {
 		ServiceCallers:     SplitList(os.Getenv(EnvServiceCallers)),
 
 		TemplatesWithoutOrderRoles: withoutOrderRoles,
+		RequireRoleCoverage:        requireRoleCoverage,
 	}, nil
 }
 
