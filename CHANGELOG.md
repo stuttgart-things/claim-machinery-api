@@ -1,3 +1,10 @@
+# [0.46.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.45.0...v0.46.0) (2026-12-07)
+
+
+### Features
+
+* **auth:** opt-in role coverage for role profiles (AUTH_REQUIRE_ROLE_COVERAGE) ([#183](https://github.com/stuttgart-things/claim-machinery-api/issues/183)) ([9f375b7](https://github.com/stuttgart-things/claim-machinery-api/commit/9f375b7df410090dbdb39c8805eef8099267f1ba))
+
 # [0.45.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.44.1...v0.45.0) (2026-12-06)
 
 
