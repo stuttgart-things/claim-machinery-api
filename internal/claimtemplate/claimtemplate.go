@@ -122,7 +122,8 @@ type Parameter struct {
 
 	// Fixed and ProfilePattern are set only in the effective schema of a
 	// caller (#154, see Effective), never read from a template file. Fixed:
-	// the field is hidden and its default is the only value accepted.
+	// its default is the only value accepted; shown read-only unless Hidden
+	// (#179: profile fixed is Fixed, profile hidden is Hidden and Fixed).
 	// ProfilePattern: a profile's pattern that applies in addition to
 	// Pattern (two RE2 patterns cannot be merged into one).
 	Fixed          bool   `yaml:"-" json:"fixed,omitempty"`

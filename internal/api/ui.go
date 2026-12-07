@@ -201,7 +201,8 @@ func (s *Server) uiIndex(w http.ResponseWriter, r *http.Request) {
 }
 
 // uiTemplate shows the order form of one template, generated from its
-// parameters. Hidden parameters keep their defaults and are not shown.
+// parameters. Hidden parameters keep their defaults and are not shown;
+// fixed ones (a role profile's fixed, #179) are shown read-only.
 func (s *Server) uiTemplate(w http.ResponseWriter, r *http.Request) {
 	tmpl, ok := s.getTemplateMap()[mux.Vars(r)["name"]]
 	if !ok {
@@ -222,7 +223,8 @@ func (s *Server) uiTemplate(w http.ResponseWriter, r *http.Request) {
 		if id != nil {
 			data.Login, _ = id.UserRef()
 			// The form a logged-in caller gets is its effective template
-			// (#154): the profile's enums, fixed and hidden fields hidden.
+			// (#154): the profile's enums, fixed fields read-only, hidden
+			// fields hidden.
 			tmpl = s.orderCallerFor(tmpl, id).eff
 			data.Template = tmpl
 			data.Conditions = uiConditions(tmpl)
@@ -238,6 +240,9 @@ func (s *Server) uiTemplate(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		f := newUIField(p)
+		if p.Fixed {
+			f.Widget = "fixed"
+		}
 		if data.Login != "" && p.Identity == claimtemplate.IdentityOwner && f.Widget == "text" {
 			f.Widget = "owner"
 			f.Login = data.Login
@@ -431,7 +436,8 @@ func (s *Server) uiRender(w http.ResponseWriter, r *http.Request) {
 // rules: values stay strings (the KCL schemas expect strings), a multiselect
 // is a list, an empty field is left out so the default or the profile
 // function fills it, and "Random" picks one of the allowed values. Hidden
-// parameters are never taken from the form, nor are parameters whose
+// and fixed parameters are never taken from the form (the order fills the
+// fixed value), nor are parameters whose
 // showWhen does not match (#135); enum checks use the values enumWhen
 // allows.
 //
@@ -440,11 +446,11 @@ func (s *Server) uiRender(w http.ResponseWriter, r *http.Request) {
 // base, the full template; the profile check of the order follows, so a
 // value the profile refuses gets the same message as through the API.
 func formParams(tmpl, base *claimtemplate.ClaimTemplate, form map[string][]string) (map[string]interface{}, error) {
-	// What the form says, for the conditions; hidden parameters keep their
-	// defaults (ActiveParams fills them in).
+	// What the form says, for the conditions; hidden and fixed parameters
+	// keep their defaults (ActiveParams fills them in).
 	input := map[string]interface{}{}
 	for _, p := range tmpl.Spec.Parameters {
-		if p.Hidden {
+		if p.Hidden || p.Fixed {
 			continue
 		}
 		values := form[p.Name]
@@ -462,7 +468,7 @@ func formParams(tmpl, base *claimtemplate.ClaimTemplate, form map[string][]strin
 	params := map[string]interface{}{}
 	var problems []string
 	for _, p := range tmpl.Spec.Parameters {
-		if p.Hidden || !active[p.Name] {
+		if p.Hidden || p.Fixed || !active[p.Name] {
 			continue
 		}
 		allowed := p.AllowedValues(effective)

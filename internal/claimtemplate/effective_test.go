@@ -50,13 +50,15 @@ func TestEffective(t *testing.T) {
 		t.Errorf("size under dev: %v", got)
 	}
 	lab := param(eff, "lab")
-	if !lab.Hidden || !lab.Fixed || lab.Default != "labul-proxmox" || !reflect.DeepEqual(lab.Enum, []string{"labul-proxmox"}) {
+	// profile fixed: fixed, not hidden (#179)
+	if lab.Hidden || !lab.Fixed || lab.Default != "labul-proxmox" || !reflect.DeepEqual(lab.Enum, []string{"labul-proxmox"}) {
 		t.Errorf("lab: %+v", lab)
 	}
 	ssh := param(eff, "ssh")
-	if !ssh.Hidden || !ssh.Fixed || ssh.Default != true || ssh.Enum != nil {
+	if ssh.Hidden || !ssh.Fixed || ssh.Default != true || ssh.Enum != nil {
 		t.Errorf("ssh (boolean fixed, no enum): %+v", ssh)
 	}
+	// profile hidden: hidden and fixed
 	gov := param(eff, "dev_go_version")
 	if !gov.Hidden || !gov.Fixed || gov.Default != "1.26" || gov.ShowWhen == nil {
 		t.Errorf("dev_go_version: %+v", gov)

@@ -417,9 +417,9 @@ spec:
     - roles: [backstage-developer]
       parameters:
         size:      {enum: [small, medium]}   # subset of the template's enum
-        lab:       {fixed: labul-proxmox}    # set and hidden; another value refused
+        lab:       {fixed: labul-proxmox}    # set, shown read-only; another value refused
         use_case:  {enum: [baseos, dev]}
-        dev_go_version: {hidden: true}       # keeps the template's default
+        dev_go_version: {hidden: true}       # not shown; keeps the template's default
         name:      {pattern: "^dev-", maxLength: 20}  # in addition to the template's own
     - roles: [backstage-team-hill-valley]
       parameters:
@@ -495,8 +495,10 @@ answer per caller (and say so with `Vary: Authorization`):
 A caller who sends a token never silently gets the full view: a bad token is
 refused, whatever the switch. The effective schema is the template with the
 caller's profile applied: `enum` narrowed (clients intersect it with
-`enumWhen` as before), `fixed` and `hidden` fields as `hidden: true` + the
-value as `default` + `fixed: true` (a fixed string also gets `enum: [value]`),
+`enumWhen` as before), a `fixed` field as `fixed: true` + the value as
+`default` (a fixed string also gets `enum: [value]`), shown read-only, a
+`hidden` field as `hidden: true` + `fixed: true` with the template's default,
+not shown (#179: clients tell the two apart by `hidden`),
 a profile `pattern` as `pattern` when the template has none, else as
 `profilePattern` (both apply), the stricter lengths, the profile's `default`.
 `spec.profiles` is left out. Next to the template it carries

@@ -95,7 +95,7 @@ func main() {
 
 	for _, p := range tmpl.Spec.Parameters {
 		// Skip hidden parameters - they use their default value
-		if p.Hidden {
+		if p.Hidden || p.Fixed {
 			defaultVal := ""
 			if p.Default != nil {
 				defaultVal = fmt.Sprintf("%v", p.Default)

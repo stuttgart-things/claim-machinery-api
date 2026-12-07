@@ -68,7 +68,8 @@ paths:
         Without a token the template as it is (401 with
         AUTH_LIST_REQUIRES_TOKEN on). With a valid token the caller's
         effective schema (#154): its role profile applied (enum narrowed,
-        fixed and hidden fields as hidden + default + fixed, a profile
+        fixed fields as fixed + default (shown read-only), hidden fields
+        as hidden + fixed (not shown, #179), a profile
         pattern as profilePattern, stricter lengths), spec.profiles left
         out, plus profile and mayOrder; identity owner parameters list
         allowedOwners (#147). A template the caller may not order is still
@@ -487,7 +488,7 @@ components:
           enum: [user, owner]
         fixed:
           type: boolean
-          description: Effective schema only (#154) - the field is hidden and its default is the only value accepted
+          description: Effective schema only (#154) - its default is the only value accepted; shown read-only unless hidden (#179 - profile fixed gives fixed, profile hidden gives hidden and fixed)
         profilePattern:
           type: string
           description: Effective schema only (#154) - a role profile's pattern that applies in addition to pattern

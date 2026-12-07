@@ -91,7 +91,7 @@ func TestDeploymentProfilesApply(t *testing.T) {
 	assert.Equal(t, MatchProfile, vm.Profile.Match)
 	assert.Equal(t, 0, *vm.Profile.Index)
 	cluster := paramOf(vm, "cluster")
-	assert.True(t, cluster.Fixed && cluster.Hidden)
+	assert.True(t, cluster.Fixed && !cluster.Hidden, "profile fixed: fixed, not hidden (#179)")
 	assert.Equal(t, "cluster-b", cluster.Default)
 	assert.Equal(t, `^orders/dev-[a-z0-9-]+\.yaml$`, paramOf(vm, "path").Pattern)
 	assert.Equal(t, []string{"small", "medium", "large"}, paramOf(vm, "size").Enum, "the template's own profile is replaced")
