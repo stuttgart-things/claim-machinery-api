@@ -35,6 +35,9 @@ import (
 // orderRoles that are uncovered (uncoveredOrderRoles), so a probe can see
 // which roles get the full template (switch off) or are refused (switch on).
 
+// msgNoRoleProfile is what an uncovered caller's order is told (403).
+const msgNoRoleProfile = "forbidden: no role profile for this template"
+
 // Values of the mode of /health's uncoveredOrderRoles.
 const (
 	CoverageFailOpen   = "fail-open"   // an uncovered role gets the full template

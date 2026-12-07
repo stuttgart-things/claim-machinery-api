@@ -46,9 +46,11 @@ func (s *Server) bindIdentity(oc orderCaller, params map[string]interface{}, id 
 	name := tmpl.Metadata.Name
 
 	if !mayOrderTemplate(oc.base, cfg, *id) {
+		// MayOrder alone only picks the message: allowed by orderRoles
+		// means refused for the role coverage, else for a missing role
 		if cfg.MayOrder(*id, oc.base.Spec.OrderRoles) {
 			log.Printf("[auth] order %s refused (403): no role profile applies to %s (roles %v, %s=true)", name, id.Name, id.Roles, auth.EnvRequireRoleCoverage)
-			return nil, &orderRefused{status: http.StatusForbidden, msg: "forbidden: no role profile for this template"}
+			return nil, &orderRefused{status: http.StatusForbidden, msg: msgNoRoleProfile}
 		}
 		if len(tmpl.Spec.OrderRoles) == 0 {
 			log.Printf("[auth] order %s refused (403): %s is no admin, and the template has no orderRoles (%s=%s)", name, id.Name, auth.EnvTemplatesWithoutOrderRoles, auth.WithoutOrderRolesAdmin)

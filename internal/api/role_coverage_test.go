@@ -190,6 +190,16 @@ func TestRoleCoverageUIForwarded(t *testing.T) {
 			c.TrustForwardedUser = true
 			c.RequireRoleCoverage = on
 		})
+		// the preview (no identity parameters) tells an uncovered caller
+		preview := url.Values{"size": {"small"}, "_action": {"preview"}}
+		body := serve(s, http.MethodPost, "/ui/templates/app/render", preview, auth.HeaderForwardedUser, "some-user", auth.HeaderForwardedGroups, "team-b").Body.String()
+		if on {
+			assert.Contains(t, body, "An order would be refused: "+msgNoRoleProfile)
+		} else {
+			assert.NotContains(t, body, "An order would be refused")
+		}
+		*rendered = false
+
 		w := serve(s, http.MethodPost, "/ui/templates/app/render", form, auth.HeaderForwardedUser, "some-user", auth.HeaderForwardedGroups, "team-b")
 		if on {
 			assert.Equal(t, http.StatusForbidden, w.Code)

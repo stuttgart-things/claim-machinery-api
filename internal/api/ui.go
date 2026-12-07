@@ -406,6 +406,13 @@ func (s *Server) uiRender(w http.ResponseWriter, r *http.Request) {
 			params = bound
 		}
 	}
+	// Without identity parameters the preview binds nothing, but an
+	// uncovered caller (AUTH_REQUIRE_ROLE_COVERAGE) is still told.
+	if err == nil && !result.Ordered && caller != nil && s.auth != nil && !hasIdentityParams(tmpl) {
+		if cfg := s.auth.Config(); cfg.MayOrder(*caller, oc.base.Spec.OrderRoles) && !mayOrderTemplate(oc.base, cfg, *caller) {
+			result.Note = "An order would be refused: " + msgNoRoleProfile
+		}
+	}
 	if err == nil {
 		result.RequestedBy, result.Owner = identityValues(tmpl, params)
 		if n, ok := params["name"].(string); ok {

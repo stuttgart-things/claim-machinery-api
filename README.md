@@ -467,8 +467,15 @@ them, whatever the switch:
 `mode` is `fail-open` (switch off: these roles get the full template) or
 `fail-closed` (switch on: they are refused); `"templates": {}` once every
 role is covered. `/health` stays `200`/`healthy` either way, so a probe
-alerts on a non-empty `templates`. Recommended: cover every role (or add a
-`"*"` profile), then switch on.
+alerts on a non-empty `templates`.
+
+Mind what the switch does to templates without profiles: with it on, a
+template whose `orderRoles` contain non-admin roles but which has **no
+profiles at all** becomes admin-only. With
+`AUTH_TEMPLATES_WITHOUT_ORDER_ROLES=any`, every template without
+`orderRoles` becomes admin-only too, unless it has a `"*"` profile.
+Recommended: cover every role (or add a `"*"` profile), check that
+`GET /health` shows `uncoveredOrderRoles.templates` as `{}`, then switch on.
 
 Profiles that pin deployment-specific values can live in the deployment's
 profile file instead of the template: an entry `{source, profiles}` replaces
