@@ -109,7 +109,7 @@ func (s *Server) orderPR(ctx context.Context, tmpl *claimtemplate.ClaimTemplate,
 		return nil, &orderRefused{status: http.StatusUnprocessableEntity, msg: "order as PR not possible: " + msg}
 	}
 	oc := s.orderCallerFor(tmpl, id)
-	params, refused := s.bindIdentity(oc.eff, params, id)
+	params, refused := s.bindIdentity(oc, params, id)
 	if refused != nil {
 		return nil, refused
 	}

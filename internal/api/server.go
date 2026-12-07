@@ -512,6 +512,13 @@ func (s *Server) healthCheck(w http.ResponseWriter, r *http.Request) {
 		}
 		body["templatesWithoutOrderRoles"] = map[string]interface{}{"mode": mode, "templates": names}
 	}
+	// orderRoles no role profile covers, per template, and what such a role
+	// gets (AUTH_REQUIRE_ROLE_COVERAGE): fail-open = the full template,
+	// fail-closed = refused. Shown while order auth is on, with
+	// "templates": {} once every role is covered; still healthy either way
+	if mode := s.roleCoverageMode(); mode != "" {
+		body["uncoveredOrderRoles"] = map[string]interface{}{"mode": mode, "templates": s.UncoveredOrderRoles()}
+	}
 	_ = json.NewEncoder(w).Encode(body)
 }
 

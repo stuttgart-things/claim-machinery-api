@@ -163,7 +163,7 @@ func (s *Server) orderClaim(w http.ResponseWriter, r *http.Request) {
 
 	author := orderAuthor(req.Author, id)
 	oc := s.orderCallerFor(tmpl, id)
-	params, refused := s.bindIdentity(oc.eff, req.Parameters, id)
+	params, refused := s.bindIdentity(oc, req.Parameters, id)
 	if refused != nil {
 		w.WriteHeader(refused.status)
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": refused.msg})

@@ -68,6 +68,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 		{auth.EnvRoleGroups, "Role -> Backstage group (role=group:default/x,...)", "Backstage defaults"},
 		{auth.EnvServiceCallers, "Token subjects of order services (may set service params)", "-"},
 		{auth.EnvTemplatesWithoutOrderRoles, "Who may order templates without orderRoles (any/admin)", auth.WithoutOrderRolesAny},
+		{auth.EnvRequireRoleCoverage, "Refuse non-admin callers no role profile applies to", "false"},
 		{dispatch.EnvAppID, "GitHub App ID for order as PR (with order auth)", "- (off)"},
 		{dispatch.EnvInstallationID, "GitHub App installation ID", "-"},
 		{dispatch.EnvPrivateKeyFile, "GitHub App private key (PEM file)", "-"},
@@ -221,8 +222,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	printSection("🔐 Order auth")
 	if authenticator == nil {
 		printKV("order", "⏸️  open (AUTH_OIDC_ISSUER not set)")
-		if authCfg.TrustForwardedUser || len(authCfg.OrderRoles) > 0 || authCfg.ListRequiresToken || authCfg.WithoutOrderRolesAdminOnly() {
-			log.Printf("[auth] %s / %s / %s / %s have no effect without %s", auth.EnvTrustForwardedUser, auth.EnvOrderRoles, auth.EnvListRequiresToken, auth.EnvTemplatesWithoutOrderRoles, auth.EnvIssuer)
+		if authCfg.TrustForwardedUser || len(authCfg.OrderRoles) > 0 || authCfg.ListRequiresToken || authCfg.WithoutOrderRolesAdminOnly() || authCfg.RequireRoleCoverage {
+			log.Printf("[auth] %s / %s / %s / %s / %s have no effect without %s", auth.EnvTrustForwardedUser, auth.EnvOrderRoles, auth.EnvListRequiresToken, auth.EnvTemplatesWithoutOrderRoles, auth.EnvRequireRoleCoverage, auth.EnvIssuer)
 		}
 	} else {
 		server.SetAuth(authenticator)
@@ -254,7 +255,13 @@ func runServer(cmd *cobra.Command, args []string) error {
 		} else {
 			printKV("no orderRoles", "any valid token ("+auth.EnvTemplatesWithoutOrderRoles+"=any)")
 		}
+		if authCfg.RequireRoleCoverage {
+			printKV("role coverage", "🔒 required: no role profile = no order ("+auth.EnvRequireRoleCoverage+")")
+		} else {
+			printKV("role coverage", "off: no role profile = full template ("+auth.EnvRequireRoleCoverage+"=false)")
+		}
 		server.LogTemplatesWithoutOrderRoles()
+		server.LogUncoveredOrderRoles()
 		// Discover early for the log; a failure is retried on the first order.
 		go func() {
 			if _, err := authenticator.Discover(); err != nil {
@@ -414,6 +421,7 @@ func retryProfileLoad(stopCh <-chan struct{}, server *api.Server, loader *app.Pr
 		ml.apply(server)
 		server.SetProfilesPending(false)
 		server.LogTemplatesWithoutOrderRoles()
+		server.LogUncoveredOrderRoles()
 		server.LogTemplatesWithDeploymentProfiles()
 		printSection(fmt.Sprintf("📦 Templates (%d loaded after %d retries)", len(ml.templates), attempt))
 		printTemplateTable(server.TemplateSources())
@@ -491,6 +499,7 @@ func watchProfilesForReload(stopCh <-chan struct{}, server *api.Server, loader *
 
 			ml.apply(server)
 			server.LogTemplatesWithoutOrderRoles()
+			server.LogUncoveredOrderRoles()
 			server.LogTemplatesWithDeploymentProfiles()
 			templates := ml.templates
 			for e, st := range ml.stale {

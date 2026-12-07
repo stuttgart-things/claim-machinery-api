@@ -33,17 +33,25 @@ func (e *orderRefused) text() string {
 }
 
 // bindIdentity applies the template's identity rules to an order (#122):
-// its orderRoles, and the parameters bound to the orderer (identity: user /
-// owner). params is not changed; the result is. Without auth (id nil) the
-// order is left as it is.
-func (s *Server) bindIdentity(tmpl *claimtemplate.ClaimTemplate, params map[string]interface{}, id *auth.Identity) (map[string]interface{}, *orderRefused) {
+// its orderRoles, the role coverage (AUTH_REQUIRE_ROLE_COVERAGE), and the
+// parameters bound to the orderer (identity: user / owner) of the caller's
+// effective template. params is not changed; the result is. Without auth
+// (id nil) the order is left as it is.
+func (s *Server) bindIdentity(oc orderCaller, params map[string]interface{}, id *auth.Identity) (map[string]interface{}, *orderRefused) {
 	if id == nil || s.auth == nil {
 		return params, nil
 	}
 	cfg := s.auth.Config()
+	tmpl := oc.eff
 	name := tmpl.Metadata.Name
 
-	if !cfg.MayOrder(*id, tmpl.Spec.OrderRoles) {
+	if !mayOrderTemplate(oc.base, cfg, *id) {
+		// MayOrder alone only picks the message: allowed by orderRoles
+		// means refused for the role coverage, else for a missing role
+		if cfg.MayOrder(*id, oc.base.Spec.OrderRoles) {
+			log.Printf("[auth] order %s refused (403): no role profile applies to %s (roles %v, %s=true)", name, id.Name, id.Roles, auth.EnvRequireRoleCoverage)
+			return nil, &orderRefused{status: http.StatusForbidden, msg: msgNoRoleProfile}
+		}
 		if len(tmpl.Spec.OrderRoles) == 0 {
 			log.Printf("[auth] order %s refused (403): %s is no admin, and the template has no orderRoles (%s=%s)", name, id.Name, auth.EnvTemplatesWithoutOrderRoles, auth.WithoutOrderRolesAdmin)
 		} else {

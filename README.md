@@ -301,6 +301,7 @@ the effective schema below).
 | `AUTH_TRUST_FORWARDED_USER` | `true`: the web UI's **Order** accepts the identity sthings-portal forwards (`X-Forwarded-User`, roles from `X-Forwarded-Groups`) | `false` |
 | `AUTH_ADMIN_ROLES` | Roles that may name any owner and order every template, whatever its `orderRoles` (comma list) | - |
 | `AUTH_TEMPLATES_WITHOUT_ORDER_ROLES` | Who may order a template without `orderRoles` (#170): `any` = every caller with a valid token (and one of `AUTH_ORDER_ROLES`), `admin` = only `AUTH_ADMIN_ROLES`. Another value stops the server at startup | `any` |
+| `AUTH_REQUIRE_ROLE_COVERAGE` | `true`: a non-admin caller to whom no role profile of a template applies (no profile names one of its roles, no `"*"` profile) may not order that template instead of getting the full form (see *Role coverage* below). Off, such a caller gets the full template as before | `false` |
 | `AUTH_LIST_REQUIRES_TOKEN` | `true`: without a bearer token the template list is empty and the template detail answers 401 (#154). Off, callers without a token (e.g. Backstage fields behind a proxy without auth) read the full templates as before. A token that fails verification is refused (401) either way | `false` |
 | `AUTH_SERVICE_CALLERS` | Token subjects (`sub`, the machine user's ID; comma list) of order services such as machinery-order-service. Only they may send the parameters an order service sets on every order (`order_id`, `management_cluster`, `requested_by`, `source_path`, `environment_config`) to a template that does not declare them (#154) | - |
 | `AUTH_ROLE_GROUPS` | Role -> Backstage group for `identity: owner` (`role=group:default/x`, comma list); replaces the explicit defaults, the `backstage-team-` prefix stays | sthings-backstage's: `backstage-platform=group:default/platform-team,backstage-developer=group:default/guests` |
@@ -405,7 +406,8 @@ Recommended: declare `orderRoles` on every template, then switch to `admin`.
 form for some roles. Profiles are checked top to bottom, the first naming one
 of the caller's roles applies (`"*"` = any role, as the last entry); admins
 (`AUTH_ADMIN_ROLES`) get the full template, and a role no profile names gets
-it too (if it may order: `orderRoles`). Usernames never go into templates:
+it too (if it may order: `orderRoles`), unless `AUTH_REQUIRE_ROLE_COVERAGE`
+refuses it (see *Role coverage* below). Usernames never go into templates:
 unlock a user by giving them a role in ZITADEL.
 
 ```yaml
@@ -438,6 +440,43 @@ profile) makes the template **invalid**: it is not loaded, the loader logs
 why, and `GET /health` lists it under `invalidTemplates` (still 200: the other
 templates serve).
 
+**Role coverage (`AUTH_REQUIRE_ROLE_COVERAGE`).** A role in `orderRoles`
+that no profile names (and no `"*"` profile covers) gets the full template:
+it fails open. With `AUTH_REQUIRE_ROLE_COVERAGE=true` it fails closed: a
+non-admin caller to whom no profile of the template applies may not order
+it. The profiles are the ones the template is served with (the profile
+file's entry when it has some, else `spec.profiles`). Such a caller gets the
+same answer everywhere: the list leaves the template out, the detail says
+`mayOrder: false`, an order (API, order as PR, UI with bearer or forwarded
+identity) answers 403 `forbidden: no role profile for this template`, and
+`whoami` does not list it. A caller with another role a profile names gets
+that profile, as before. Admins (`AUTH_ADMIN_ROLES`) are always covered.
+Order services (`AUTH_SERVICE_CALLERS`) are covered by the roles of their own
+token, like any caller: ordering for an owner does not change the profile.
+A template without `orderRoles` open to any caller counts as the role `"*"`,
+covered only by a `"*"` profile.
+
+While order auth is on, the startup and reload logs list the uncovered roles
+(`[auth] orderRoles without a role profile (...)`) and `GET /health` shows
+them, whatever the switch:
+
+```json
+"uncoveredOrderRoles": {"mode": "fail-open", "templates": {"app": ["team-b"], "open": ["*"]}}
+```
+
+`mode` is `fail-open` (switch off: these roles get the full template) or
+`fail-closed` (switch on: they are refused); `"templates": {}` once every
+role is covered. `/health` stays `200`/`healthy` either way, so a probe
+alerts on a non-empty `templates`.
+
+Mind what the switch does to templates without profiles: with it on, a
+template whose `orderRoles` contain non-admin roles but which has **no
+profiles at all** becomes admin-only. With
+`AUTH_TEMPLATES_WITHOUT_ORDER_ROLES=any`, every template without
+`orderRoles` becomes admin-only too, unless it has a `"*"` profile.
+Recommended: cover every role (or add a `"*"` profile), check that
+`GET /health` shows `uncoveredOrderRoles.templates` as `{}`, then switch on.
+
 Profiles that pin deployment-specific values can live in the deployment's
 profile file instead of the template: an entry `{source, profiles}` replaces
 the template's `spec.profiles` (#180, see *Template Profile* below and
@@ -468,7 +507,8 @@ a profile `pattern` as `pattern` when the template has none, else as
 ```
 
 `match` is `admin` (the full template), `profile` (`spec.profiles[index]`) or
-`none` (no profile names the caller's roles: the full template). (The top-level
+`none` (no profile names the caller's roles: the full template; with
+`AUTH_REQUIRE_ROLE_COVERAGE` also `mayOrder: false`). (The top-level
 `profile` is the role profile; `metadata.profile` stays the template source the
 template was loaded from.) An `enum` on an `identity: owner` parameter also
 narrows its `allowedOwners`. `GET
