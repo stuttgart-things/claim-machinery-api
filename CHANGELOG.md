@@ -1,3 +1,10 @@
+# [0.47.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.46.0...v0.47.0) (2026-12-07)
+
+
+### Features
+
+* **profile:** pass profile hidden and fixed separately in the effective schema ([#184](https://github.com/stuttgart-things/claim-machinery-api/issues/184)) ([ddbde3f](https://github.com/stuttgart-things/claim-machinery-api/commit/ddbde3f3eb88b2df5935b640376a024186f553b0)), closes [#179](https://github.com/stuttgart-things/claim-machinery-api/issues/179)
+
 # [0.46.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.45.0...v0.46.0) (2026-12-07)
 
 
