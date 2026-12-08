@@ -24,7 +24,7 @@ jobs:
     permissions:
       contents: read
       packages: write # ghcr.io fallback push
-    uses: stuttgart-things/github-workflow-templates/.github/workflows/call-ko-build.yaml@ef4fb2a68eadcf5fcc3a8c2dcb506d00ce087d30 # v1.3.0
+    uses: stuttgart-things/github-workflow-templates/.github/workflows/call-ko-build.yaml@55ac6151d69e1dc14f403c4c9876487b7d657b59 # v1.4.0
     with:
       runs-on: ubuntu-latest
       push-retries: 2
@@ -38,7 +38,7 @@ jobs:
     permissions:
       contents: read
       packages: read # pull the private scratch image after a fallback
-    uses: stuttgart-things/github-workflow-templates/.github/workflows/call-dagger-trivy-image-scan.yaml@ef4fb2a68eadcf5fcc3a8c2dcb506d00ce087d30 # v1.3.0
+    uses: stuttgart-things/github-workflow-templates/.github/workflows/call-dagger-trivy-image-scan.yaml@55ac6151d69e1dc14f403c4c9876487b7d657b59 # v1.4.0
     with:
       runs-on: ubuntu-latest
       image-ref: ${{ needs.build.outputs.image-ref }}
@@ -49,10 +49,11 @@ jobs:
     secrets:
       registry-password: ${{ secrets.GITHUB_TOKEN }}
 
-  # Gate: only CRITICAL findings fail the run (and thereby block the release,
-  # which triggers on this workflow's conclusion).
-  # Soft until unfixed base-image CRITICALs are handled (ignore-unfixed in the
-  # scan template, base image update); then remove continue-on-error.
+  # Gate: only fixable CRITICAL findings fail the run (and thereby block the
+  # release, which triggers on this workflow's conclusion). ignore-unfixed
+  # drops CRITICALs without an available fix (fix deferred / will not fix).
+  # Still soft: the current base image has a fixable CRITICAL; set
+  # continue-on-error to false once the base image update has landed.
   # (Job-level continue-on-error is not allowed on a reusable-workflow call,
   # so the template input sets it on the called job.)
   scan-critical:
@@ -60,12 +61,13 @@ jobs:
     permissions:
       contents: read
       packages: read # pull the private scratch image after a fallback
-    uses: stuttgart-things/github-workflow-templates/.github/workflows/call-dagger-trivy-image-scan.yaml@ef4fb2a68eadcf5fcc3a8c2dcb506d00ce087d30 # v1.3.0
+    uses: stuttgart-things/github-workflow-templates/.github/workflows/call-dagger-trivy-image-scan.yaml@55ac6151d69e1dc14f403c4c9876487b7d657b59 # v1.4.0
     with:
       runs-on: ubuntu-latest
       image-ref: ${{ needs.build.outputs.image-ref }}
       severity: CRITICAL
       artifact-name: trivy-image-report-critical
+      ignore-unfixed: true
       fail-on-finding: true
       continue-on-error: true
     secrets:
