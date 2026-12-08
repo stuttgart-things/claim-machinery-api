@@ -49,13 +49,14 @@ jobs:
     secrets:
       registry-password: ${{ secrets.GITHUB_TOKEN }}
 
-  # Gate: only fixable CRITICAL findings fail the run (and thereby block the
-  # release, which triggers on this workflow's conclusion). ignore-unfixed
-  # drops CRITICALs without an available fix (fix deferred / will not fix).
-  # Still soft: the current base image has a fixable CRITICAL; set
-  # continue-on-error to false once the base image update has landed.
-  # (Job-level continue-on-error is not allowed on a reusable-workflow call,
-  # so the template input sets it on the called job.)
+  # Gate (blocking): a fixable CRITICAL finding fails the run and thereby
+  # blocks the release, which triggers on this workflow's conclusion.
+  # ignore-unfixed drops CRITICALs without an available fix (fix deferred /
+  # will not fix); the report scan above still lists them. A scanner or
+  # registry outage fails the run too: rerun it, or set continue-on-error
+  # to true for the time being. (Job-level continue-on-error is not allowed
+  # on a reusable-workflow call, so the template input sets it on the
+  # called job.)
   scan-critical:
     needs: build
     permissions:
@@ -69,6 +70,6 @@ jobs:
       artifact-name: trivy-image-report-critical
       ignore-unfixed: true
       fail-on-finding: true
-      continue-on-error: true
+      continue-on-error: false
     secrets:
       registry-password: ${{ secrets.GITHUB_TOKEN }}
