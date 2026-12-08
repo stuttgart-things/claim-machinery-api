@@ -1,3 +1,10 @@
+## [0.47.2](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.47.1...v0.47.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* **image:** bump kcl base image to v0.13.3 ([#191](https://github.com/stuttgart-things/claim-machinery-api/issues/191)) ([ae60d28](https://github.com/stuttgart-things/claim-machinery-api/commit/ae60d288c0ffb061a03f7fe3f802523e0187f9d8))
+
 ## [0.47.1](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.47.0...v0.47.1) (2026-12-08)
 
 
