@@ -1,17 +1,17 @@
 ---
-# Profile for the machinery cluster (LabDA vSphere). machinery orders VMs on
-# LabDA vSphere (NativeVsphereVM) and LabUL Proxmox (NativeProxmoxVM), both
-# rendered by the xr-native-vm KCL module, plus volume claims and MinIO
-# buckets (MinioBucket, xr-minio-bucket: LabDA MinIO `minio-labda` or LabUL
-# MinIO `minio`; platform team via orderRoles, plus the unlock role
-# order-bucket narrowed by a role profile to throwaway verification buckets
-# on the staging cluster; stuttgart-things#4822).
+# Profile for a VM/storage ordering deployment: virtual machines on vSphere
+# (NativeVsphereVM) and Proxmox (NativeProxmoxVM), both rendered by the
+# xr-native-vm KCL module, plus Crossplane volume claims and MinIO buckets
+# (MinioBucket, xr-minio-bucket).
+# The templates are served as plain URL entries without role profiles: role
+# profiles that pin deployment-specific values belong in the deployment's own
+# profile file (object form {source, name, profiles}).
 # Template URLs are pinned to kcl git tags <module>-<version> (the tag kcl
 # sets when it publishes that module version); Renovate bumps them, CI
 # (hack/check-profile-pins.py) refuses branch refs (#153).
 name: machinery
 templates:
-  - https://raw.githubusercontent.com/stuttgart-things/kcl/xr-native-vm-0.5.2/crossplane/xr-native-vm/templates/native-vm-labda-vsphere.yaml
-  - https://raw.githubusercontent.com/stuttgart-things/kcl/xr-native-vm-0.5.2/crossplane/xr-native-vm/templates/native-vm-labul-proxmox.yaml
+  - https://raw.githubusercontent.com/stuttgart-things/kcl/xr-native-vm-0.7.0/crossplane/xr-native-vm/templates/native-vm-labda-vsphere.yaml
+  - https://raw.githubusercontent.com/stuttgart-things/kcl/xr-native-vm-0.7.0/crossplane/xr-native-vm/templates/native-vm-labul-proxmox.yaml
   - https://raw.githubusercontent.com/stuttgart-things/kcl/claim-xplane-volumeclaim-0.1.6/crossplane/claim-xplane-volumeclaim/templates/volumeclaim-simple.yaml
-  - https://raw.githubusercontent.com/stuttgart-things/kcl/xr-minio-bucket-0.2.2/crossplane/xr-minio-bucket/templates/minio-bucket.yaml
+  - https://raw.githubusercontent.com/stuttgart-things/kcl/xr-minio-bucket-0.3.0/crossplane/xr-minio-bucket/templates/minio-bucket.yaml

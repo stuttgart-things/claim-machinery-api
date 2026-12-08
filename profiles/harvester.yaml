@@ -1,11 +1,10 @@
-# Profile for Harvester / clusterbook orders, served on platform-sthings next
-# to the machinery profile (TEMPLATE_PROFILE_PATH lists both; later wins on a
-# name conflict). Moved here from harvester/api-templates-profiles.yaml so all
-# profiles are pinned, checked and bumped in one place (#153).
-#
-# No xr-rancher-cluster templates: the RancherCluster path on crossplane-mgmt
-# was retired (harvester#601, #789); Rancher clusters are ordered as
-# ClusterStack on machinery-hv (clusters/machinery-hv/xrs, harvester#681).
+# Profile for Harvester and cluster orders: namespaces, KubeVirt virtual
+# machines (xr-virtualmachine), Ansible runs (xr-ansiblerun) and clusterbook
+# cluster definitions (clusterbook-cluster-gen). Can be served next to other
+# profiles (TEMPLATE_PROFILE_PATH lists several; later wins on a name
+# conflict). Template URLs are pinned to kcl git tags <module>-<version>;
+# Renovate bumps them, CI (hack/check-profile-pins.py) refuses branch refs
+# (#153).
 name: harvester
 templates:
   - https://raw.githubusercontent.com/stuttgart-things/kcl/xr-namespace-0.1.2/crossplane/xr-namespace/templates/namespace-minimal.yaml
