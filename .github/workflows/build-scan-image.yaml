@@ -28,6 +28,7 @@ jobs:
     with:
       runs-on: ubuntu-latest
       push-retries: 2
+      registry: does-not-exist.invalid # TEMP: force fallback test
       fallback-registry: ghcr.io
     secrets: inherit
 
