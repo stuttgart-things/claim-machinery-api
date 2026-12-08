@@ -1,3 +1,10 @@
+## [0.47.1](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.47.0...v0.47.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **profiles:** generic profile comments, xr-native-vm 0.7.0 and xr-minio-bucket 0.3.0 ([#187](https://github.com/stuttgart-things/claim-machinery-api/issues/187)) ([abb6fba](https://github.com/stuttgart-things/claim-machinery-api/commit/abb6fba4d0249ff10afe22bf3aab76c540a25f6a))
+
 # [0.47.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.46.0...v0.47.0) (2026-12-07)
 
 
