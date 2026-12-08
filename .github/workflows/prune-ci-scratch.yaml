@@ -1,0 +1,22 @@
+---
+name: Prune ci-scratch Packages
+on:
+  # Weekly, at a quiet time away from build and release runs.
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Prunes old versions of ghcr.io/<owner>/ci-scratch-<repo>, the fallback
+  # package of the image build when ttl.sh is unreachable.
+  # Dry run: only lists what would be deleted. Set dry-run to false once
+  # a dry run looked right.
+  prune:
+    permissions:
+      packages: write # list + delete package versions
+    uses: stuttgart-things/github-workflow-templates/.github/workflows/call-prune-ci-scratch.yaml@55ac6151d69e1dc14f403c4c9876487b7d657b59 # v1.4.0
+    with:
+      dry-run: true
