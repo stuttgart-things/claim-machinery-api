@@ -31,7 +31,8 @@ jobs:
       fallback-registry: ghcr.io
     secrets: inherit
 
-  # Full report (all severities), never fails the run.
+  # Full report (all severities), informational: the report job never fails
+  # the run (neither on findings nor on a dagger/trivy/pull outage).
   scan:
     needs: build
     permissions:
@@ -44,6 +45,7 @@ jobs:
       severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
       artifact-name: trivy-image-report
       fail-on-finding: false
+      continue-on-error: true
     secrets:
       registry-password: ${{ secrets.GITHUB_TOKEN }}
 
