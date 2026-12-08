@@ -13,9 +13,53 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
+  # ttl.sh first (2 extra attempts); if it stays unreachable the image goes to
+  # the private scratch package ghcr.io/<owner>/ci-scratch-<repo> instead of
+  # failing the run.
   build:
-    uses: stuttgart-things/github-workflow-templates/.github/workflows/call-ko-build.yaml@15bb803fd72658fda50120f8a566d5594061e6ee # v1.2.0
+    permissions:
+      contents: read
+      packages: write # ghcr.io fallback push
+    uses: stuttgart-things/github-workflow-templates/.github/workflows/call-ko-build.yaml@ef4fb2a68eadcf5fcc3a8c2dcb506d00ce087d30 # v1.3.0
     with:
       runs-on: ubuntu-latest
+      push-retries: 2
+      fallback-registry: ghcr.io
     secrets: inherit
+
+  # Full report (all severities), never fails the run.
+  scan:
+    needs: build
+    permissions:
+      contents: read
+      packages: read # pull the private scratch image after a fallback
+    uses: stuttgart-things/github-workflow-templates/.github/workflows/call-dagger-trivy-image-scan.yaml@ef4fb2a68eadcf5fcc3a8c2dcb506d00ce087d30 # v1.3.0
+    with:
+      runs-on: ubuntu-latest
+      image-ref: ${{ needs.build.outputs.image-ref }}
+      severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+      artifact-name: trivy-image-report
+      fail-on-finding: false
+    secrets:
+      registry-password: ${{ secrets.GITHUB_TOKEN }}
+
+  # Gate: only CRITICAL findings fail the run (and thereby block the release,
+  # which triggers on this workflow's conclusion).
+  scan-critical:
+    needs: build
+    permissions:
+      contents: read
+      packages: read # pull the private scratch image after a fallback
+    uses: stuttgart-things/github-workflow-templates/.github/workflows/call-dagger-trivy-image-scan.yaml@ef4fb2a68eadcf5fcc3a8c2dcb506d00ce087d30 # v1.3.0
+    with:
+      runs-on: ubuntu-latest
+      image-ref: ${{ needs.build.outputs.image-ref }}
+      severity: CRITICAL
+      artifact-name: trivy-image-report-critical
+      fail-on-finding: true
+    secrets:
+      registry-password: ${{ secrets.GITHUB_TOKEN }}
