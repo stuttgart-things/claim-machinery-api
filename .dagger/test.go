@@ -247,7 +247,7 @@ func (m *Dagger) Test(
 	testArg string,
 	// kcl CLI version (keep in step with the runtime image in container.go)
 	// +optional
-	// +default="0.13.2"
+	// +default="0.13.3"
 	kclVersion string,
 ) (string, error) {
 	args := append([]string{"go", "test"}, strings.Fields(testArg)...)
@@ -268,7 +268,7 @@ func (m *Dagger) TestReport(
 	// +default="./..."
 	testArg string,
 	// +optional
-	// +default="0.13.2"
+	// +default="0.13.3"
 	kclVersion string,
 ) (*dagger.File, error) {
 	script := "go test " + testArg + ` > /test-output.txt 2>&1; echo "exit status: $?" >> /test-output.txt`
