@@ -1,6 +1,10 @@
 ---
+# Base must ship the kcl CLI: OCI templates are rendered by running
+# `kcl run oci://...` (internal/render/kcl.go). A distroless/chainguard base
+# has no kcl binary and would break every render.
+# kcl v0.13.3: drops the fixable libbrotli CRITICAL of v0.13.2 (Debian 12 base).
 #defaultBaseImage: cgr.dev/chainguard/glibc-dynamic:latest
-defaultBaseImage: ghcr.io/kcl-lang/kcl:v0.13.2
+defaultBaseImage: ghcr.io/kcl-lang/kcl:v0.13.3
 builds:
   - id: claim-machinery-api
     main: .
