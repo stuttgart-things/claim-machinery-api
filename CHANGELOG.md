@@ -1,3 +1,10 @@
+# [0.49.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.48.0...v0.49.0) (2026-12-09)
+
+
+### Features
+
+* **profiles:** harvester xr-namespace/xr-ansiblerun 0.3.0, order metadata on the XR ([#197](https://github.com/stuttgart-things/claim-machinery-api/issues/197)) ([c3b7bb5](https://github.com/stuttgart-things/claim-machinery-api/commit/c3b7bb5375e864c86582d68383401cf26e952ec3)), closes [stuttgart-things/kcl#445](https://github.com/stuttgart-things/kcl/issues/445) [stuttgart-things/harvester#927](https://github.com/stuttgart-things/harvester/issues/927)
+
 # [0.48.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.47.2...v0.48.0) (2026-12-09)
 
 
