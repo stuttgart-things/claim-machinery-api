@@ -1,3 +1,10 @@
+# [0.48.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.47.2...v0.48.0) (2026-12-09)
+
+
+### Features
+
+* **profiles:** harvester templates with spec.xr (xr-namespace/xr-ansiblerun/xr-virtualmachine 0.2.0, clusterbook-cluster-gen 0.8.0) ([#196](https://github.com/stuttgart-things/claim-machinery-api/issues/196)) ([1503004](https://github.com/stuttgart-things/claim-machinery-api/commit/150300484c0d1e4a32c92c7a522f1bedc012e8b2)), closes [stuttgart-things/kcl#444](https://github.com/stuttgart-things/kcl/issues/444) [stuttgart-things/harvester#927](https://github.com/stuttgart-things/harvester/issues/927)
+
 ## [0.47.2](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.47.1...v0.47.2) (2026-12-08)
 
 
