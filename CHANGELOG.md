@@ -1,3 +1,10 @@
+# [0.51.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.50.0...v0.51.0) (2026-12-10)
+
+
+### Features
+
+* **claimtemplate:** spec.platformUsage, platform-facing usage text ([#200](https://github.com/stuttgart-things/claim-machinery-api/issues/200)) ([#201](https://github.com/stuttgart-things/claim-machinery-api/issues/201)) ([5f38116](https://github.com/stuttgart-things/claim-machinery-api/commit/5f381160f1242d8afb99f06a4ff3f921d8732377))
+
 # [0.50.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.49.0...v0.50.0) (2026-12-10)
 
 
