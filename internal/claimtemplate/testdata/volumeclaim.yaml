@@ -18,6 +18,11 @@ spec:
     The claim `{{ .xr.name }}` ({{ .xr.kind }}) is in namespace
     `{{ .params.namespace }}`{{ with .cluster }} on {{ .name }}{{ end }}.
     {{ if .live.Status }}Status: {{ .live.Status }}{{ end }}
+  platformUsage: |
+    ## Debugging {{ .xr.name }}
+
+    `kubectl get {{ .xr.kind }} {{ .xr.name }} -o yaml` on {{ $.cluster.name }}
+    (order {{ .order.id }}), then its Composition and ProviderConfig.
   parameters:
     # Template selector
     - name: templateName

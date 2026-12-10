@@ -76,6 +76,7 @@ func TestListTemplates(t *testing.T) {
 			found = true
 			spec, _ := m["spec"].(map[string]interface{})
 			assert.Contains(t, spec["usage"], "{{ .params.name }}")
+			assert.Contains(t, spec["platformUsage"], "## Debugging {{ .xr.name }}")
 		}
 	}
 	assert.True(t, found, "volumeclaim-simple in the list")
@@ -106,6 +107,8 @@ func TestGetTemplate(t *testing.T) {
 	// spec.usage is served unchanged (#198)
 	spec, _ := resp["spec"].(map[string]interface{})
 	assert.Contains(t, spec["usage"], "The claim `{{ .xr.name }}` ({{ .xr.kind }}) is in namespace")
+	// spec.platformUsage too (#200)
+	assert.Contains(t, spec["platformUsage"], "then its Composition and ProviderConfig.")
 }
 
 func TestGetTemplate_NotFound(t *testing.T) {

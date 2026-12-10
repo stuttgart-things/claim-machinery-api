@@ -29,8 +29,8 @@ func LoadClaimTemplate(path string) (*ClaimTemplate, error) {
 	}
 
 	// A profile that widens the template (#154), an incomplete spec.xr or
-	// a spec.usage that does not check (#198) makes it invalid: refused, in
-	// the log and in /health (Invalid).
+	// a spec.usage or spec.platformUsage that does not check (#198, #200)
+	// makes it invalid: refused, in the log and in /health (Invalid).
 	problems := tmpl.CheckProfiles()
 	if p := tmpl.CheckXR(); p != "" {
 		problems = append(problems, p)

@@ -149,21 +149,34 @@ spec:
   at all (e.g. only a top-level `items:` list) is refused the same way. A KCL module's golden test
   should check the same, so a mismatch is caught before a release.
 
-#### How to use what was ordered (`spec.usage`, optional)
+#### How to use what was ordered (`spec.usage`, `spec.platformUsage`, optional)
 
 A template may say how to use what it renders: Markdown with Go
-`text/template` placeholders, general for the template / XR kind. The API
-serves it unchanged as `spec.usage` (list, detail, every caller's effective
-view); machinery-order-service fills it in once an order is Ready and merges
-it with the management cluster's part.
+`text/template` placeholders, general for the template / XR kind, in two
+texts:
+
+- `spec.usage` is **user-facing**: what a consumer of the resource needs
+  (where it is, how to reach it, a working example).
+- `spec.platformUsage` (#200) is **platform-facing**: what platform
+  engineers need (XR, Composition, ProviderConfig, deletion policy,
+  debugging).
+
+The API serves both unchanged (list, detail, every caller's effective view);
+it does not filter them by role. machinery-order-service fills them in once
+an order is Ready, merges them with the management cluster's part and decides
+who sees which.
 
 ```yaml
 spec:
   usage: |
     ## Using {{ .params.name }}
 
-    `kubectl -n {{ .xr.namespace }} get {{ .xr.kind }} {{ .xr.name }}`
-    {{ with .live.IP }}Connect: `ssh {{ . }}`{{ end }} (on {{ .cluster.name }})
+    {{ with .live.IP }}Connect: `ssh {{ . }}`{{ end }}
+  platformUsage: |
+    ## Debugging {{ .xr.name }}
+
+    `kubectl -n {{ .xr.namespace }} get {{ .xr.kind }} {{ .xr.name }} -o yaml`
+    on {{ .cluster.name }}, then its Composition and ProviderConfig.
 ```
 
 | Placeholder | What |
@@ -174,6 +187,7 @@ spec:
 | `.live` | machinery info fields of the XR (map, e.g. `.live.IP`) |
 | `.cluster` | `name` of the management cluster |
 
+- Both texts have the same placeholders and check; an error names the field.
 - Checked at load: the text must parse as a Go template, without functions
   beyond text/template's built-ins (`if`, `with`, `range`, `index`,
   `printf`, ...), and use no other top-level field (`.foo` or `$.foo`).
