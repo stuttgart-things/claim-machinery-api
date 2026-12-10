@@ -41,7 +41,8 @@ spec:
 | `tag` | string | ❌ | Version tag for the OCI module |
 | `parameters` | array[Parameter] | ❌ | Template parameter definitions |
 | `xr` | object | ❌ | `apiVersion` (group/version) and `kind` of the XR every render is |
-| `usage` | string | ❌ | How to use what the template renders: Markdown with Go text/template placeholders `.order`, `.params`, `.xr`, `.live`, `.cluster` (others are refused at load); no secrets, only references. See README, "How to use what was ordered" |
+| `usage` | string | ❌ | User-facing: how a consumer uses what the template renders (where it is, how to reach it, an example). Markdown with Go text/template placeholders `.order`, `.params`, `.xr`, `.live`, `.cluster` (others are refused at load); no secrets, only references. See README, "How to use what was ordered" |
+| `platformUsage` | string | ❌ | Platform-facing (#200): XR, Composition, ProviderConfig, deletion policy, debugging. Same format, placeholders and load check as `usage`; served unchanged, not filtered by role |
 | `orderRoles` | array[string] | ❌ | Roles of which the orderer needs one (with order auth) |
 | `profiles` | array[RoleProfile] | ❌ | Role profiles narrowing the form per role; a profile file entry can replace them (see [Role Profiles from the Profile File](#role-profiles-from-the-profile-file-180)) |
 

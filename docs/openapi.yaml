@@ -385,12 +385,19 @@ components:
             usage:
               type: string
               description: >-
-                How to use what the template renders (optional, #198), served unchanged:
+                How to use what the template renders (optional, #198), user-facing, served unchanged:
                 Markdown with Go text/template placeholders .order (id, name, requestedBy,
                 owner, template, managementCluster, phase, pr), .params (map), .xr
                 (apiVersion, kind, name, namespace), .live (map of machinery info fields)
                 and .cluster (name); any other top-level placeholder or a parse error
                 makes the template invalid at load. No secrets, only references.
+                User-facing: what a consumer of the resource needs.
+            platformUsage:
+              type: string
+              description: >-
+                Platform-facing usage text (optional, #200): what platform engineers need
+                (XR, Composition, ProviderConfig, deletion policy, debugging). Same format,
+                placeholders and load check as usage; served unchanged, not filtered by role.
             parameters:
               type: array
               items:

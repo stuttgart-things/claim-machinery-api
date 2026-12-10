@@ -8,8 +8,8 @@ import (
 	"text/template/parse"
 )
 
-// UsagePlaceholders are the top-level fields a spec.usage text may use
-// (#198). The consumer, machinery-order-service internal/usage, fills them:
+// UsagePlaceholders are the top-level fields a spec.usage or
+// spec.platformUsage text may use (#198, #200). The consumer, machinery-order-service internal/usage, fills them:
 //
 //	.order    id, name, requestedBy, owner, template, managementCluster, phase, pr
 //	.params   the order's parameters (map)
@@ -18,17 +18,33 @@ import (
 //	.cluster  name (the ManagementCluster)
 var UsagePlaceholders = []string{"order", "params", "xr", "live", "cluster"}
 
-// CheckUsage says what is wrong with spec.usage, or "" when it is unset or
-// valid: it must parse as a Go text/template without extra functions (the
-// consumer registers none, so a call of an unknown function fails here) and
-// use no top-level field outside UsagePlaceholders.
+// CheckUsage says what is wrong with spec.usage and spec.platformUsage
+// (#200), or "" when both are unset or valid: each must parse as a Go
+// text/template without extra functions (the consumer registers none, so a
+// call of an unknown function fails here) and use no top-level field
+// outside UsagePlaceholders. Problems name the field; several are joined
+// with "; ".
 func (t *ClaimTemplate) CheckUsage() string {
-	if strings.TrimSpace(t.Spec.Usage) == "" {
+	var problems []string
+	for _, f := range []struct{ field, text string }{
+		{"spec.usage", t.Spec.Usage},
+		{"spec.platformUsage", t.Spec.PlatformUsage},
+	} {
+		if p := checkUsageText(f.field, f.text); p != "" {
+			problems = append(problems, p)
+		}
+	}
+	return strings.Join(problems, "; ")
+}
+
+// checkUsageText checks one usage text; field names it in the message.
+func checkUsageText(field, text string) string {
+	if strings.TrimSpace(text) == "" {
 		return ""
 	}
-	tmpl, err := template.New("usage").Parse(t.Spec.Usage)
+	tmpl, err := template.New("usage").Parse(text)
 	if err != nil {
-		return fmt.Sprintf("spec.usage: %v", err)
+		return fmt.Sprintf("%s: %v", field, err)
 	}
 	var unknown []string
 	for _, tt := range tmpl.Templates() {
@@ -47,7 +63,7 @@ func (t *ClaimTemplate) CheckUsage() string {
 		})
 	}
 	if len(unknown) > 0 {
-		return fmt.Sprintf("spec.usage: unknown placeholder(s) %s (allowed: .%s)",
+		return fmt.Sprintf("%s: unknown placeholder(s) %s (allowed: .%s)", field,
 			"."+strings.Join(unknown, ", ."), strings.Join(UsagePlaceholders, ", ."))
 	}
 	return ""
