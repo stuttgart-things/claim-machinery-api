@@ -67,6 +67,18 @@ func TestListTemplates(t *testing.T) {
 	assert.Equal(t, "api.claim-machinery.io/v1alpha1", resp.APIVersion)
 	assert.Equal(t, "ClaimTemplateList", resp.Kind)
 	assert.NotEmpty(t, resp.Items)
+	// spec.usage is in the list too, unchanged (#198)
+	found := false
+	for _, it := range resp.Items {
+		m, _ := it.(map[string]interface{})
+		md, _ := m["metadata"].(map[string]interface{})
+		if md["name"] == "volumeclaim-simple" {
+			found = true
+			spec, _ := m["spec"].(map[string]interface{})
+			assert.Contains(t, spec["usage"], "{{ .params.name }}")
+		}
+	}
+	assert.True(t, found, "volumeclaim-simple in the list")
 }
 
 func TestGetTemplate(t *testing.T) {
@@ -91,6 +103,9 @@ func TestGetTemplate(t *testing.T) {
 
 	assert.Contains(t, resp, "metadata")
 	assert.Contains(t, resp, "spec")
+	// spec.usage is served unchanged (#198)
+	spec, _ := resp["spec"].(map[string]interface{})
+	assert.Contains(t, spec["usage"], "The claim `{{ .xr.name }}` ({{ .xr.kind }}) is in namespace")
 }
 
 func TestGetTemplate_NotFound(t *testing.T) {

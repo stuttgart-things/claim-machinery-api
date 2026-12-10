@@ -40,6 +40,8 @@ spec:
 | `source` | string | ✅ | OCI registry path for KCL module (e.g., `oci://ghcr.io/org/module`) |
 | `tag` | string | ❌ | Version tag for the OCI module |
 | `parameters` | array[Parameter] | ❌ | Template parameter definitions |
+| `xr` | object | ❌ | `apiVersion` (group/version) and `kind` of the XR every render is |
+| `usage` | string | ❌ | How to use what the template renders: Markdown with Go text/template placeholders `.order`, `.params`, `.xr`, `.live`, `.cluster` (others are refused at load); no secrets, only references. See README, "How to use what was ordered" |
 | `orderRoles` | array[string] | ❌ | Roles of which the orderer needs one (with order auth) |
 | `profiles` | array[RoleProfile] | ❌ | Role profiles narrowing the form per role; a profile file entry can replace them (see [Role Profiles from the Profile File](#role-profiles-from-the-profile-file-180)) |
 

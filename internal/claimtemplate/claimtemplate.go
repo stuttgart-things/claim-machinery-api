@@ -41,6 +41,13 @@ type ClaimTemplateSpec struct {
 	// template invalid (CheckXR).
 	XR *XRType `yaml:"xr,omitempty" json:"xr,omitempty"`
 
+	// Usage, when set, says how to use what the template renders (#198):
+	// Markdown with Go text/template placeholders (UsagePlaceholders),
+	// served unchanged; the order service fills it in once an order is
+	// Ready. Only references, never secrets. A text that does not parse or
+	// uses an unknown placeholder makes the template invalid (CheckUsage).
+	Usage string `yaml:"usage,omitempty" json:"usage,omitempty"`
+
 	// OrderRoles, when set and order auth is on, are the roles of which the
 	// orderer needs one to order this template, in addition to the global
 	// AUTH_ORDER_ROLES; admins (AUTH_ADMIN_ROLES) always may (#122).

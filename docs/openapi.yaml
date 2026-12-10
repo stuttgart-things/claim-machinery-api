@@ -382,6 +382,15 @@ components:
                   description: group/version
                 kind:
                   type: string
+            usage:
+              type: string
+              description: >-
+                How to use what the template renders (optional, #198), served unchanged:
+                Markdown with Go text/template placeholders .order (id, name, requestedBy,
+                owner, template, managementCluster, phase, pr), .params (map), .xr
+                (apiVersion, kind, name, namespace), .live (map of machinery info fields)
+                and .cluster (name); any other top-level placeholder or a parse error
+                makes the template invalid at load. No secrets, only references.
             parameters:
               type: array
               items:
