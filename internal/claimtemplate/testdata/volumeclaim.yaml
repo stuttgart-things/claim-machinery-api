@@ -12,6 +12,12 @@ spec:
   type: volumeclaim
   source: oci://ghcr.io/stuttgart-things/claim-xplane-volumeclaim
   tag: 0.1.1
+  usage: |
+    ## Using {{ .params.name }}
+
+    The claim `{{ .xr.name }}` ({{ .xr.kind }}) is in namespace
+    `{{ .params.namespace }}`{{ with .cluster }} on {{ .name }}{{ end }}.
+    {{ if .live.Status }}Status: {{ .live.Status }}{{ end }}
   parameters:
     # Template selector
     - name: templateName

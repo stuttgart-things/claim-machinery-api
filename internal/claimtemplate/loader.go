@@ -28,10 +28,14 @@ func LoadClaimTemplate(path string) (*ClaimTemplate, error) {
 		return nil, fmt.Errorf("template missing metadata.name in %s", path)
 	}
 
-	// A profile that widens the template (#154) or an incomplete spec.xr
-	// makes it invalid: refused, in the log and in /health (Invalid).
+	// A profile that widens the template (#154), an incomplete spec.xr or
+	// a spec.usage that does not check (#198) makes it invalid: refused, in
+	// the log and in /health (Invalid).
 	problems := tmpl.CheckProfiles()
 	if p := tmpl.CheckXR(); p != "" {
+		problems = append(problems, p)
+	}
+	if p := tmpl.CheckUsage(); p != "" {
 		problems = append(problems, p)
 	}
 	if len(problems) > 0 {

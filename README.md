@@ -149,6 +149,40 @@ spec:
   at all (e.g. only a top-level `items:` list) is refused the same way. A KCL module's golden test
   should check the same, so a mismatch is caught before a release.
 
+#### How to use what was ordered (`spec.usage`, optional)
+
+A template may say how to use what it renders: Markdown with Go
+`text/template` placeholders, general for the template / XR kind. The API
+serves it unchanged as `spec.usage` (list, detail, every caller's effective
+view); machinery-order-service fills it in once an order is Ready and merges
+it with the management cluster's part.
+
+```yaml
+spec:
+  usage: |
+    ## Using {{ .params.name }}
+
+    `kubectl -n {{ .xr.namespace }} get {{ .xr.kind }} {{ .xr.name }}`
+    {{ with .live.IP }}Connect: `ssh {{ . }}`{{ end }} (on {{ .cluster.name }})
+```
+
+| Placeholder | What |
+|---|---|
+| `.order` | `id`, `name`, `requestedBy`, `owner`, `template`, `managementCluster`, `phase`, `pr` |
+| `.params` | the order's parameters (map, e.g. `.params.name`) |
+| `.xr` | `apiVersion`, `kind`, `name`, `namespace` |
+| `.live` | machinery info fields of the XR (map, e.g. `.live.IP`) |
+| `.cluster` | `name` of the management cluster |
+
+- Checked at load: the text must parse as a Go template, without functions
+  beyond text/template's built-ins (`if`, `with`, `range`, `index`,
+  `printf`, ...), and use no other top-level field (`.foo` or `$.foo`).
+  Otherwise the template is invalid: not loaded, listed in `/health`
+  (`invalidTemplates`). Inside `range` and `with` the dot is the element, so
+  only `$.x` is checked there; `{{define}}` bodies are not checked.
+- No secrets in the text, only references (where a secret lives, which
+  command reads it).
+
 ### Render a Claim
 
 ```bash
