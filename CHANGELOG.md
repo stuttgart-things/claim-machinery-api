@@ -1,3 +1,10 @@
+# [0.50.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.49.0...v0.50.0) (2026-12-10)
+
+
+### Features
+
+* **template:** spec.usage, how to use what was ordered ([#198](https://github.com/stuttgart-things/claim-machinery-api/issues/198)) ([#199](https://github.com/stuttgart-things/claim-machinery-api/issues/199)) ([66538af](https://github.com/stuttgart-things/claim-machinery-api/commit/66538afe5476d65a68fd423bd222525842cb651e))
+
 # [0.49.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.48.0...v0.49.0) (2026-12-09)
 
 
