@@ -8,6 +8,6 @@
 # sets when it publishes that module version); Renovate bumps them, CI
 # (hack/check-profile-pins.py) refuses branch refs (#153).
 templates:
-  - https://raw.githubusercontent.com/stuttgart-things/kcl/xr-native-vm-0.7.0/crossplane/xr-native-vm/templates/native-vm-labda-vsphere.yaml
-  - https://raw.githubusercontent.com/stuttgart-things/kcl/xr-native-vm-0.7.0/crossplane/xr-native-vm/templates/native-vm-labul-proxmox.yaml
+  - https://raw.githubusercontent.com/stuttgart-things/kcl/xr-native-vm-0.7.2/crossplane/xr-native-vm/templates/native-vm-labda-vsphere.yaml
+  - https://raw.githubusercontent.com/stuttgart-things/kcl/xr-native-vm-0.7.2/crossplane/xr-native-vm/templates/native-vm-labul-proxmox.yaml
   - https://raw.githubusercontent.com/stuttgart-things/kcl/claim-xplane-volumeclaim-0.1.6/crossplane/claim-xplane-volumeclaim/templates/volumeclaim-simple.yaml
