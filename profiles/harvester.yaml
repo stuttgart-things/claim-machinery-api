@@ -7,8 +7,8 @@
 # (#153).
 name: harvester
 templates:
-  - https://raw.githubusercontent.com/stuttgart-things/kcl/xr-namespace-0.3.0/crossplane/xr-namespace/templates/namespace-minimal.yaml
-  - https://raw.githubusercontent.com/stuttgart-things/kcl/xr-namespace-0.3.0/crossplane/xr-namespace/templates/namespace-annotated.yaml
+  - https://raw.githubusercontent.com/stuttgart-things/kcl/xr-namespace-0.4.0/crossplane/xr-namespace/templates/namespace-minimal.yaml
+  - https://raw.githubusercontent.com/stuttgart-things/kcl/xr-namespace-0.4.0/crossplane/xr-namespace/templates/namespace-annotated.yaml
   - https://raw.githubusercontent.com/stuttgart-things/kcl/xr-virtualmachine-0.2.0/crossplane/xr-virtualmachine/templates/virtualmachine-minimal.yaml
   - https://raw.githubusercontent.com/stuttgart-things/kcl/xr-virtualmachine-0.2.0/crossplane/xr-virtualmachine/templates/virtualmachine-detailed.yaml
   - https://raw.githubusercontent.com/stuttgart-things/kcl/xr-virtualmachine-0.2.0/crossplane/xr-virtualmachine/templates/virtualmachine-harvester.yaml
