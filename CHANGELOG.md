@@ -1,3 +1,10 @@
+## [0.51.1](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.51.0...v0.51.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **profiles:** harvester -- xr-namespace 0.4.0 ([#203](https://github.com/stuttgart-things/claim-machinery-api/issues/203)) ([52d9703](https://github.com/stuttgart-things/claim-machinery-api/commit/52d9703c5c2299f7c7a9eeb7182b4e1376d25a74)), closes [stuttgart-things/kcl#454](https://github.com/stuttgart-things/kcl/issues/454)
+
 # [0.51.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.50.0...v0.51.0) (2026-12-10)
 
 
