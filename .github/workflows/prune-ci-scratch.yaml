@@ -17,6 +17,6 @@ jobs:
   prune:
     permissions:
       packages: write # list + delete package versions
-    uses: stuttgart-things/github-workflow-templates/.github/workflows/call-prune-ci-scratch.yaml@55ac6151d69e1dc14f403c4c9876487b7d657b59 # v1.4.0
+    uses: stuttgart-things/github-workflow-templates/.github/workflows/call-prune-ci-scratch.yaml@7d266621e5e67d233ee56ef5e0ec729fe1d44413 # v2.0.0
     with:
       dry-run: true
