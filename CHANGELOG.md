@@ -1,3 +1,10 @@
+# [0.52.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.51.1...v0.52.0) (2026-12-12)
+
+
+### Features
+
+* **api:** order response carries the effective parameters ([#205](https://github.com/stuttgart-things/claim-machinery-api/issues/205)) ([6f3a742](https://github.com/stuttgart-things/claim-machinery-api/commit/6f3a742225dbf750d71bef8f9d5cd81eeda05fe9))
+
 ## [0.51.1](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.51.0...v0.51.1) (2026-12-11)
 
 
