@@ -215,9 +215,15 @@ Response:
     "name": "volumeclaim",
     "timestamp": "2025-01-10T12:00:00Z"
   },
-  "rendered": "apiVersion: sthings.io/v1alpha1\nkind: VolumeClaim\n..."
+  "rendered": "apiVersion: sthings.io/v1alpha1\nkind: VolumeClaim\n...",
+  "parameters": {"name": "example", "storage": "10Gi", "storageClassName": "standard"}
 }
 ```
+
+`parameters` are the values the template was rendered with: yours plus what
+your role profile and the template filled in (defaults, fixed and hidden
+values). Clients that describe the order later read them instead of the
+template's defaults.
 
 Extract just the YAML:
 

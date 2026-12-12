@@ -414,3 +414,20 @@ func TestOrderProfileUIHidden(t *testing.T) {
 	require.NotNil(t, *got, w.Body.String())
 	assert.Equal(t, "z1", (*got)["zone"])
 }
+
+// The answer carries the parameters the template was rendered with: what
+// the caller sent plus the profile's and the template's defaults, so a
+// client can describe the order without guessing them.
+func TestOrderResponseEffectiveParameters(t *testing.T) {
+	s, iss, got := newProfileOrderServer(t, nil)
+
+	w := apiOrder(s, vm2Order, orderJSON(map[string]interface{}{"name": "web"}), "Authorization", token(t, iss, "backstage-team-sre"))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var resp OrderResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	assert.Equal(t, "web", resp.Parameters["name"])
+	assert.Equal(t, "small", resp.Parameters["size"], "the catch-all profile's default")
+	assert.Equal(t, "baseos", resp.Parameters["use_case"], "the template's default")
+	assert.Equal(t, "z1", resp.Parameters["zone"], "the template's default")
+	assert.Equal(t, *got, resp.Parameters, "exactly what was rendered")
+}

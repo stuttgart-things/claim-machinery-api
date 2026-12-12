@@ -423,7 +423,7 @@ func (s *Server) uiRender(w http.ResponseWriter, r *http.Request) {
 		if n, ok := params["name"].(string); ok {
 			result.Subject = n
 		}
-		result.Rendered, err = s.order(oc, params, author, result.Ordered)
+		result.Rendered, _, err = s.order(oc, params, author, result.Ordered)
 	}
 	result.Notified = result.Ordered && err == nil && s.homerun.Enabled
 	if err != nil {

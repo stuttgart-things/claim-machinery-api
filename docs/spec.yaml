@@ -137,6 +137,9 @@ api:
               kind: VolumeClaim
               metadata:
                 name: example
+            parameters:
+              name: example
+              storage: 10Gi
         - code: 400
           contentType: application/json
           example: { error: "invalid request body" }

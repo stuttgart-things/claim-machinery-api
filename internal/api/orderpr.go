@@ -127,7 +127,7 @@ func (s *Server) orderPR(ctx context.Context, tmpl *claimtemplate.ClaimTemplate,
 	}
 	params = checked
 	logOrder(name, id, id.Name)
-	if _, err := s.order(oc, params, id.Name, false); err != nil {
+	if _, _, err := s.order(oc, params, id.Name, false); err != nil {
 		// Invalid parameters and module asserts are 400, a render that
 		// fails otherwise 422 as before.
 		status, body := oc.errorResponse(err, http.StatusUnprocessableEntity)

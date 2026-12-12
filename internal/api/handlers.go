@@ -28,6 +28,13 @@ type OrderResponse struct {
 	Kind       string                 `json:"kind"`
 	Metadata   map[string]interface{} `json:"metadata"`
 	Rendered   string                 `json:"rendered"`
+	// Parameters are the values the template was rendered with: the
+	// caller's, plus what the caller's profile and the template filled in
+	// (defaults, fixed and hidden values, function results). A client that
+	// describes the order afterwards (machinery-order-service's usage text)
+	// reads them instead of guessing the defaults; they are in Rendered
+	// anyway. Secrets (spec.secrets) are never among them.
+	Parameters map[string]interface{} `json:"parameters,omitempty"`
 }
 
 // ClaimTemplateListResponse wraps templates for list endpoint. Items are
@@ -174,7 +181,7 @@ func (s *Server) orderClaim(w http.ResponseWriter, r *http.Request) {
 	} else {
 		log.Printf("[order] %s: render only (notify=false), no notification", name)
 	}
-	rendered, err := s.order(oc, params, author, notify)
+	rendered, effective, err := s.order(oc, params, author, notify)
 	if err != nil {
 		// 400 for invalid parameters (with the fields) and failed module
 		// asserts (only their message), 500 for anything else (#135).
@@ -191,7 +198,8 @@ func (s *Server) orderClaim(w http.ResponseWriter, r *http.Request) {
 			"name":      name + "-order-" + time.Now().Format("20060102150405"),
 			"timestamp": time.Now().Format(time.RFC3339),
 		},
-		Rendered: rendered,
+		Rendered:   rendered,
+		Parameters: effective,
 	}
 
 	w.WriteHeader(http.StatusOK)
@@ -199,11 +207,12 @@ func (s *Server) orderClaim(w http.ResponseWriter, r *http.Request) {
 }
 
 // order renders a template with the user's parameters and, when notify is
-// set, sends the homerun notification. The API's order endpoint and the web
+// set, sends the homerun notification. It returns the render and the
+// parameters it was rendered with (the effective ones, see OrderResponse). The API's order endpoint and the web
 // UI both go through it; the UI's preview renders without notifying. oc is
 // the caller (orderCallerFor): the parameters are checked and merged against
 // its effective template (#154).
-func (s *Server) order(oc orderCaller, userInput map[string]interface{}, author string, notify bool) (string, error) {
+func (s *Server) order(oc orderCaller, userInput map[string]interface{}, author string, notify bool) (string, map[string]interface{}, error) {
 	tmpl := oc.base
 	// Debug: log received parameters
 	debugParams("Received from request", userInput)
@@ -214,7 +223,7 @@ func (s *Server) order(oc orderCaller, userInput map[string]interface{}, author 
 	// valueFrom arg references (e.g. {{.networkKey}}) resolve against it.
 	userParams, err := oc.checkParams(userInput)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 
 	// Build parameter values (merge request params with defaults + function calls)
@@ -231,18 +240,18 @@ func (s *Server) order(oc orderCaller, userInput map[string]interface{}, author 
 		if errors.As(err, &aerr) {
 			// A rule of the module failed: the caller gets only its message.
 			log.Printf("[order] %s: module assert failed: %s\n%s", tmpl.Metadata.Name, aerr.Message, aerr.Stderr)
-			return "", aerr
+			return "", nil, aerr
 		}
-		return "", err
+		return "", nil, err
 	}
 	// spec.xr is what clients take for the template's kind: a render that
 	// is something else is the template's fault, never handed out.
 	if err := tmpl.CheckRenderedXR(rendered); err != nil {
 		log.Printf("[order] %s: %v", tmpl.Metadata.Name, err)
-		return "", err
+		return "", nil, err
 	}
 	if !notify {
-		return rendered, nil
+		return rendered, params, nil
 	}
 
 	// Send homerun notification asynchronously
@@ -260,5 +269,5 @@ func (s *Server) order(oc orderCaller, userInput map[string]interface{}, author 
 		s.sendNotification(msg)
 	}()
 
-	return rendered, nil
+	return rendered, params, nil
 }
