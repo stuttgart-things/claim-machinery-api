@@ -9,7 +9,9 @@ on:
 
 concurrency:
   group: release
-  cancel-in-progress: true
+  # Queue, never cancel: a cancelled run can leave a tag and GitHub release
+  # without image and kustomize base (machinery-order-service#96).
+  cancel-in-progress: false
 
 jobs:
   release:
