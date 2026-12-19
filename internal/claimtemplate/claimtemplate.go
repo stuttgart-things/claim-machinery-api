@@ -125,6 +125,13 @@ type Parameter struct {
 	AllowedOwners []string `yaml:"-" json:"allowedOwners,omitempty"`
 	AnyOwner      bool     `yaml:"-" json:"anyOwner,omitempty"`
 
+	// Changeable marks a parameter that an order may change after it was
+	// built (machinery-order-service ADR 0009): the order service re-renders
+	// with the new value and opens a change PR. Parameters without it stay
+	// as ordered. Not with identity (an owner change is a visibility grant,
+	// not a change) and not on secret keys (CheckChangeable).
+	Changeable bool `yaml:"changeable,omitempty" json:"changeable,omitempty"`
+
 	// ShowWhen makes the parameter conditional (#135): it applies only when
 	// every named parameter has one of the listed values, e.g.
 	// {use_case: [dev]}. Clients hide it otherwise and the API ignores a
