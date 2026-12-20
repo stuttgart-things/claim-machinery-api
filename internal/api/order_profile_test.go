@@ -303,6 +303,23 @@ func TestOrderProfilePattern(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
 }
 
+// The web UI form names a profile pattern next to the field (#208): the
+// input's pattern attribute holds only the template's.
+func TestOrderProfilePatternUI(t *testing.T) {
+	s, _, _ := newProfileOrderServer(t, func(c *auth.Config) { c.TrustForwardedUser = true })
+	next := append(profiledTemplates(), conditionedTemplate())
+	next[3].Spec.Profiles[0].Parameters["name"] = claimtemplate.ParameterLimit{Pattern: "^dev"}
+	require.Empty(t, next[3].CheckProfiles())
+	s.UpdateTemplates(next)
+	fwd := []string{"X-Forwarded-User", "patrick@sthings.example", "X-Forwarded-Groups", "backstage-developer"}
+	body := serve(s, http.MethodGet, "/ui/templates/vm2", nil, fwd...).Body.String()
+	assert.Contains(t, body, `pattern="^[a-z]&#43;$"`)
+	assert.Contains(t, body, `For your role: must also match <code>^dev</code>.`)
+
+	admin := []string{"X-Forwarded-User", "patrick@sthings.example", "X-Forwarded-Groups", "backstage-platform"}
+	assert.NotContains(t, serve(s, http.MethodGet, "/ui/templates/vm2", nil, admin...).Body.String(), "For your role")
+}
+
 // The web UI through sthings-portal: the form is the effective one, and an
 // order outside the profile is refused like the API's.
 func TestOrderProfileUI(t *testing.T) {
