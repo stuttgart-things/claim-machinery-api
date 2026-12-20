@@ -322,3 +322,51 @@ func TestWhoamiTemplates(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), `"templates":[]`)
 }
+
+// A profile pattern reaches the caller as profilePattern next to the
+// template's own pattern (#208): the LabUL catch-all profile narrows the
+// namespace name to dev-<name>, and a client that shows only pattern tells
+// the caller the name is free.
+func TestViewProfilePattern(t *testing.T) {
+	ns := &claimtemplate.ClaimTemplate{
+		Metadata: claimtemplate.ClaimTemplateMetadata{Name: "ns"},
+		Spec: claimtemplate.ClaimTemplateSpec{
+			Source: "oci://example/ns", OrderRoles: []string{"backstage-developer"},
+			Parameters: []claimtemplate.Parameter{
+				{Name: "name", Type: "string", Pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"},
+				{Name: "label", Type: "string"},
+			},
+			Profiles: []claimtemplate.RoleProfile{{Roles: []string{"*"}, Parameters: map[string]claimtemplate.ParameterLimit{
+				"name":  {Pattern: "^dev-[a-z0-9-]{0,45}[a-z0-9]$"},
+				"label": {Pattern: "^team-"},
+			}}},
+		},
+	}
+	require.Empty(t, ns.CheckProfiles())
+	iss := authtest.NewIssuer(t)
+	s, err := NewServerWithTemplates([]*claimtemplate.ClaimTemplate{ns})
+	require.NoError(t, err)
+	a, err := auth.New(auth.Config{Issuer: iss.URL(), Audiences: []string{orderAudience}, CAFile: iss.CAFile, AdminRoles: []string{"backstage-platform"}})
+	require.NoError(t, err)
+	s.SetAuth(a)
+
+	w := apiGet(s, "/api/v1/claim-templates/ns", "Authorization", token(t, iss, "backstage-developer"))
+	v := detailOf(t, w)
+	name := paramOf(v, "name")
+	assert.Equal(t, "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", name.Pattern)
+	assert.Equal(t, "^dev-[a-z0-9-]{0,45}[a-z0-9]$", name.ProfilePattern)
+	assert.Contains(t, w.Body.String(), `"profilePattern":"^dev-[a-z0-9-]{0,45}[a-z0-9]$"`)
+	// without a pattern of its own the profile's is the pattern
+	label := paramOf(v, "label")
+	assert.Equal(t, "^team-", label.Pattern)
+	assert.Empty(t, label.ProfilePattern)
+
+	// in the list too
+	items := listOf(t, apiGet(s, listPath, "Authorization", token(t, iss, "backstage-developer")))
+	require.Len(t, items, 1)
+	assert.Equal(t, name, paramOf(items[0], "name"))
+
+	// admins get the full template: no profile pattern
+	admin := detailOf(t, apiGet(s, "/api/v1/claim-templates/ns", "Authorization", token(t, iss, "backstage-platform")))
+	assert.Empty(t, paramOf(admin, "name").ProfilePattern)
+}
