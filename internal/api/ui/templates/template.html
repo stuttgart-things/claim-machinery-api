@@ -57,6 +57,7 @@
             {{- /* the owner widget brings its own hint; the template's
                    description ("empty = the orderer") fits a text field */}}
             {{if and .Description (ne .Widget "owner")}}<small>{{.Description}}</small>{{end}}
+            {{if .ProfilePattern}}<small>For your role: must also match <code>{{.ProfilePattern}}</code>.</small>{{end}}
             {{if .FromFunction}}<small>Empty: resolved by profile function <code>{{.FromFunction}}</code>.</small>{{end}}
         </div>
         {{end}}
