@@ -1,3 +1,10 @@
+# [0.53.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.52.1...v0.53.0) (2026-12-20)
+
+
+### Features
+
+* **claimtemplate:** changeable parameters (machinery-order-service[#67](https://github.com/stuttgart-things/claim-machinery-api/issues/67)) ([#207](https://github.com/stuttgart-things/claim-machinery-api/issues/207)) ([2399617](https://github.com/stuttgart-things/claim-machinery-api/commit/239961781038cb26204f1d42dbd74011697aafe1))
+
 ## [0.52.1](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.52.0...v0.52.1) (2026-12-20)
 
 
