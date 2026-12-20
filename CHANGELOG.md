@@ -1,3 +1,10 @@
+## [0.52.1](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.52.0...v0.52.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **ui:** name a role profile's pattern in the order form ([#208](https://github.com/stuttgart-things/claim-machinery-api/issues/208)) ([#209](https://github.com/stuttgart-things/claim-machinery-api/issues/209)) ([52a9002](https://github.com/stuttgart-things/claim-machinery-api/commit/52a900200f77887ecd4dadebc0e34152ffd729c9))
+
 # [0.52.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.51.1...v0.52.0) (2026-12-12)
 
 
