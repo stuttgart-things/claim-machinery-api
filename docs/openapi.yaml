@@ -488,6 +488,13 @@ components:
           type: boolean
         multiselect:
           type: boolean
+        changeable:
+          type: boolean
+          description: |
+            An order may change this parameter after it was built: the order
+            service (machinery-order-service ADR 0009) re-renders with the new
+            value and opens a change pull request. Never on identity
+            parameters or secret keys.
         valueFrom:
           type: object
           properties:
