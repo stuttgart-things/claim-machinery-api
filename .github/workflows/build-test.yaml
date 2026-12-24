@@ -26,6 +26,7 @@ jobs:
       - name: Dagger lint
         uses: dagger/dagger-for-github@v8.4.1
         with:
+          version: "0.21.12"
           module: ./.dagger
           call: lint --src . --progress plain
           # Optional: enable Dagger Cloud traces for richer logs
@@ -34,6 +35,7 @@ jobs:
       - name: Dagger unit tests (go test with the kcl CLI)
         uses: dagger/dagger-for-github@v8.4.1
         with:
+          version: "0.21.12"
           module: ./.dagger
           call: test --src . --progress plain
           cloud-token: ${{ secrets.DAGGER_CLOUD_TOKEN }}
@@ -41,6 +43,7 @@ jobs:
       - name: Dagger build-and-test
         uses: dagger/dagger-for-github@v8.4.1
         with:
+          version: "0.21.12"
           module: ./.dagger
           call: build-and-test --src . --progress plain
           # Optional: enable Dagger Cloud traces for richer logs
