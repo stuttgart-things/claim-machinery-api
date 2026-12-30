@@ -726,7 +726,8 @@ curl -X POST https://claims.example/api/v1/claim-templates/suggest \
 - `missing` are the parameters to ask the orderer for: required ones without a
   suggestion (free text even if it has a default, such as name `demo`), and ones
   whose suggested value or default is not allowed. They are not in `parameters`.
-- `notCovered` quotes what the intent asks for but the template cannot do.
+- `notCovered` quotes what the intent asks for but the template has no parameter
+  for. The platform may do it anyway (a daily backup, for example).
 - `model` is what the endpoint reports; LiteLLM reports the alias.
 - `why` and `questions` are text from a model: show them as text, never as HTML.
 
