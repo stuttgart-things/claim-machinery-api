@@ -78,7 +78,8 @@ type Suggester struct {
 }
 
 // New returns nil without an error when cfg configures nothing, and an error
-// when it is incomplete.
+// when it is incomplete. A key file that cannot be read is not an error here:
+// see CheckKey.
 func New(cfg Config) (*Suggester, error) {
 	if cfg.BaseURL == "" && cfg.Model == "" && cfg.APIKeyFile == "" {
 		return nil, nil
@@ -93,11 +94,16 @@ func New(cfg Config) (*Suggester, error) {
 	if cfg.Timeout <= 0 {
 		cfg.Timeout = DefaultTimeout
 	}
-	s := &Suggester{cfg: cfg, http: &http.Client{}}
-	if _, err := s.apiKey(); err != nil {
-		return nil, err
-	}
-	return s, nil
+	return &Suggester{cfg: cfg, http: &http.Client{}}, nil
+}
+
+// CheckKey says why the key cannot be read now, if so. It is a warning at
+// startup, not a reason to stop: on a fresh cluster the Secret may arrive only
+// after this service is ready, and ordering must not wait for suggestions.
+// Every call reads the file again.
+func (s *Suggester) CheckKey() error {
+	_, err := s.apiKey()
+	return err
 }
 
 // Config returns the configuration in use.

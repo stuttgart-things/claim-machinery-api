@@ -306,6 +306,9 @@ func runServer(cmd *cobra.Command, args []string) error {
 		server.SetSuggester(suggester)
 		c := suggester.Config()
 		printKV("suggest", fmt.Sprintf("✅ %s at %s (timeout %s)", c.Model, c.BaseURL, c.Timeout))
+		if err := suggester.CheckKey(); err != nil {
+			log.Printf("[suggest] no key yet, suggestions fail until it is there: %v", err)
+		}
 		if authenticator == nil {
 			log.Printf("[suggest] order auth is off: anyone who reaches the API can use the language model")
 		}
