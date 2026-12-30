@@ -22,6 +22,7 @@ import (
 	"github.com/stuttgart-things/claim-machinery-api/internal/dispatch"
 	"github.com/stuttgart-things/claim-machinery-api/internal/functions"
 	"github.com/stuttgart-things/claim-machinery-api/internal/notify"
+	"github.com/stuttgart-things/claim-machinery-api/internal/suggest"
 	"github.com/stuttgart-things/claim-machinery-api/internal/version"
 )
 
@@ -38,6 +39,8 @@ type Server struct {
 	auth *auth.Authenticator
 	// dispatch, when set together with auth, enables order as PR (#131).
 	dispatch *dispatch.Client
+	// suggester, when set, enables suggestions from free text (#146).
+	suggester *suggest.Suggester
 	// loadedAt is when the current template set was loaded (start or reload).
 	loadedAt time.Time
 	// profilesPending is true while the configured profiles could not be
@@ -187,6 +190,8 @@ func (s *Server) registerServiceRoutes(r *mux.Router) {
 	r.HandleFunc("/api/v1/claim-templates", s.listTemplates).Methods(http.MethodGet)
 	r.HandleFunc("/api/v1/claim-templates/{name}", s.getTemplate).Methods(http.MethodGet)
 	r.HandleFunc("/api/v1/claim-templates/{name}/order", s.orderClaim).Methods(http.MethodPost)
+	// Suggest an order from free text: 404 unless SUGGEST_LLM_* is set.
+	r.HandleFunc("/api/v1/claim-templates/suggest", s.suggestOrder).Methods(http.MethodPost)
 	// Order as PR: 404 unless order auth and the dispatch are configured.
 	r.HandleFunc("/api/v1/claim-templates/{name}/order-pr", s.orderClaimPR).Methods(http.MethodPost)
 
@@ -553,6 +558,7 @@ func (s *Server) rootInfo(w http.ResponseWriter, r *http.Request) {
 				"/api/v1/claim-templates",
 				"/api/v1/claim-templates/{name}",
 				"/api/v1/claim-templates/{name}/order",
+				"/api/v1/claim-templates/suggest",
 				"/api/v1/whoami",
 				"/openapi.yaml",
 				"/docs",

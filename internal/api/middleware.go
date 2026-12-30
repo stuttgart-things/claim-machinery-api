@@ -19,6 +19,9 @@ type responseRecorder struct {
 	size   int
 }
 
+// Unwrap lets http.ResponseController reach the connection (deadlines).
+func (rw *responseRecorder) Unwrap() http.ResponseWriter { return rw.ResponseWriter }
+
 func (rw *responseRecorder) WriteHeader(code int) {
 	rw.status = code
 	rw.ResponseWriter.WriteHeader(code)
