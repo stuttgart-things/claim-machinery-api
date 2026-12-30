@@ -1,3 +1,10 @@
+# [0.55.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.54.2...v0.55.0) (2026-12-30)
+
+
+### Features
+
+* **suggest:** offer the template that has what the chosen one lacks ([#214](https://github.com/stuttgart-things/claim-machinery-api/issues/214)) ([#215](https://github.com/stuttgart-things/claim-machinery-api/issues/215)) ([4e1442f](https://github.com/stuttgart-things/claim-machinery-api/commit/4e1442fd264f8dd188ec6b99988d8aa9b2bf67b8))
+
 ## [0.54.2](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.54.1...v0.54.2) (2026-12-30)
 
 
