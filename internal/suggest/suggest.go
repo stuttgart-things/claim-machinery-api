@@ -58,9 +58,25 @@ type Suggestion struct {
 
 // templateAnswer and parameterAnswer are the schemas of the model's answers.
 type templateAnswer struct {
-	Template     *string  `json:"template"`
-	Alternatives []string `json:"alternatives"`
-	Questions    []string `json:"questions"`
+	Template     *string       `json:"template"`
+	Alternatives []alternative `json:"alternatives"`
+	Questions    []string      `json:"questions"`
+}
+
+// alternative is another template, with the words of the intent for it.
+type alternative struct {
+	Name  string `json:"name"`
+	Quote string `json:"quote"`
+}
+
+// UnmarshalJSON also takes a bare name, i.e. one without a quote: not worth
+// failing the whole suggestion for.
+func (a *alternative) UnmarshalJSON(b []byte) error {
+	if json.Unmarshal(b, &a.Name) == nil {
+		return nil
+	}
+	type plain alternative
+	return json.Unmarshal(b, (*plain)(a))
 }
 
 type parameterAnswer struct {
@@ -139,10 +155,15 @@ func (s *Suggester) choose(ctx context.Context, intent string, candidates []*cla
 	if a.Template == nil {
 		return nil, fmt.Errorf("%w: no template field", ErrBadAnswer)
 	}
-	for _, n := range a.Alternatives {
-		if byName[n] != nil && n != *a.Template && !slices.Contains(out.Alternatives, n) {
-			out.Alternatives = append(out.Alternatives, n)
+	for _, alt := range a.Alternatives {
+		n := alt.Name
+		if byName[n] == nil || n == *a.Template || slices.Contains(out.Alternatives, n) {
+			continue
 		}
+		if chosen := byName[*a.Template]; chosen != nil && !speaksAgainst(alt.Quote, intent, chosen) {
+			continue // the model likes to offer every template of a kind
+		}
+		out.Alternatives = append(out.Alternatives, n)
 	}
 	if *a.Template == "" || len(out.Alternatives) > 0 {
 		out.Questions = texts(a.Questions)
@@ -298,6 +319,22 @@ func provenance(v parameterValue, intent string) Provenance {
 // quoted: q is not empty and its words are in the intent.
 func quoted(q, intent string) bool {
 	return q != "" && strings.Contains(fold(intent), fold(q))
+}
+
+// speaksAgainst: the quote is in the intent and has a word that the chosen
+// template does not use to describe itself. "VM" is no reason to offer another
+// template when the chosen one is a VM.
+func speaksAgainst(quote, intent string, chosen *claimtemplate.ClaimTemplate) bool {
+	if !quoted(quote, intent) {
+		return false
+	}
+	m := chosen.Metadata
+	own := words(strings.Join(append([]string{m.Name, m.Title, m.Description}, m.Tags...), " "))
+	return slices.ContainsFunc(words(quote), func(w string) bool { return !slices.Contains(own, w) })
+}
+
+func words(s string) []string {
+	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 }
 
 func fold(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
