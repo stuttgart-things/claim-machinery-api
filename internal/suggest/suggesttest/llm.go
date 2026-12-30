@@ -87,6 +87,9 @@ func (l *LLM) Requests() []Request {
 	return append([]Request{}, l.requests...)
 }
 
+// BaseURL is the endpoint's base URL.
+func (l *LLM) BaseURL() string { return l.url + "/v1" }
+
 // Suggester uses this endpoint with a key file and the given timeout.
 func (l *LLM) Suggester(t *testing.T, timeout time.Duration) *suggest.Suggester {
 	t.Helper()
@@ -94,7 +97,7 @@ func (l *LLM) Suggester(t *testing.T, timeout time.Duration) *suggest.Suggester 
 	if err := os.WriteFile(key, []byte("test-key\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s, err := suggest.New(suggest.Config{BaseURL: l.url + "/v1", APIKeyFile: key, Model: "chat-quality", Timeout: timeout})
+	s, err := suggest.New(suggest.Config{BaseURL: l.BaseURL(), APIKeyFile: key, Model: "chat-quality", Timeout: timeout})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -735,7 +735,7 @@ curl -X POST https://claims.example/api/v1/claim-templates/suggest \
 |---|---|---|
 | `SUGGEST_LLM_BASE_URL` | OpenAI-compatible endpoint, e.g. `https://llm.example.com/v1` | - (off) |
 | `SUGGEST_LLM_MODEL` | Model or alias, e.g. `chat-quality` | - |
-| `SUGGEST_LLM_API_KEY_FILE` | File with the key, mounted from a Secret; read on every call | - (no key) |
+| `SUGGEST_LLM_API_KEY_FILE` | File with the key, mounted from a Secret; read on every call. Missing: the service starts, suggestions answer 502 until it is there | - (no key) |
 | `SUGGEST_TIMEOUT` | Limit for one suggestion (one or two model calls) | `30s` |
 
 The endpoint answers 404 unless base URL and model are set; one without the

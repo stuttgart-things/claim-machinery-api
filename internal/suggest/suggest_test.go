@@ -3,6 +3,8 @@ package suggest_test
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -219,9 +221,6 @@ func TestConfig(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "http://llm:4000/v1", s.Config().BaseURL)
 
-	c.APIKeyFile = "/does/not/exist"
-	_, err = suggest.New(c)
-	require.ErrorContains(t, err, suggest.EnvAPIKeyFile)
 	c.APIKeyFile, c.BaseURL = "", "llm:4000"
 	_, err = suggest.New(c)
 	require.Error(t, err)
@@ -229,4 +228,24 @@ func TestConfig(t *testing.T) {
 	t.Setenv(suggest.EnvTimeout, "30")
 	_, err = suggest.LoadConfig()
 	require.ErrorContains(t, err, suggest.EnvTimeout)
+}
+
+// On a fresh cluster the Secret may arrive after the service started: that is
+// no reason not to start, and the key works without a restart.
+func TestKeyArrivesLater(t *testing.T) {
+	llm := suggesttest.New(t, `{"parameters":[]}`)
+	file := filepath.Join(t.TempDir(), "api-key")
+	s, err := suggest.New(suggest.Config{BaseURL: llm.BaseURL(), Model: "chat-quality", APIKeyFile: file})
+	require.NoError(t, err)
+	require.ErrorContains(t, s.CheckKey(), suggest.EnvAPIKeyFile)
+
+	_, err = s.Suggest(context.Background(), "a vm", []*claimtemplate.ClaimTemplate{vm()})
+	require.ErrorIs(t, err, suggest.ErrUnavailable)
+	assert.Empty(t, llm.Requests(), "nothing is sent without the key")
+
+	require.NoError(t, os.WriteFile(file, []byte("late-key\n"), 0o600))
+	require.NoError(t, s.CheckKey())
+	_, err = s.Suggest(context.Background(), "a vm", []*claimtemplate.ClaimTemplate{vm()})
+	require.NoError(t, err)
+	assert.Equal(t, "Bearer late-key", llm.Requests()[0].Auth)
 }
