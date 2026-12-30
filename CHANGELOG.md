@@ -1,3 +1,10 @@
+# [0.54.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.53.0...v0.54.0) (2026-12-30)
+
+
+### Features
+
+* **api:** suggest a template and parameters from free text ([#211](https://github.com/stuttgart-things/claim-machinery-api/issues/211)) ([df510ad](https://github.com/stuttgart-things/claim-machinery-api/commit/df510ada9bde02717a38720ad53b8ddef377d1e1)), closes [#146](https://github.com/stuttgart-things/claim-machinery-api/issues/146)
+
 # [0.53.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.52.1...v0.53.0) (2026-12-20)
 
 
