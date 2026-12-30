@@ -1,3 +1,10 @@
+## [0.54.1](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.54.0...v0.54.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **suggest:** start without the key file ([#212](https://github.com/stuttgart-things/claim-machinery-api/issues/212)) ([fca90f7](https://github.com/stuttgart-things/claim-machinery-api/commit/fca90f76b2352598b414f0da0bd32dd17c285319))
+
 # [0.54.0](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.53.0...v0.54.0) (2026-12-30)
 
 
