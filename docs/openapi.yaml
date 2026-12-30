@@ -244,6 +244,82 @@ paths:
           description: Identity provider unreachable
           content:
             application/json: {}
+  /api/v1/claim-templates/suggest:
+    post:
+      summary: Suggest an order from free text (off by default)
+      description: |
+        Turns a description into a suggested template and parameter values
+        (#146). Nothing is rendered, ordered or stored. Answers 404 unless
+        SUGGEST_LLM_BASE_URL and SUGGEST_LLM_MODEL are set.
+
+        Needs the same login as POST .../order. Only templates the caller may
+        order are offered to the language model, as the caller's role profile
+        narrows them. Suggested values are checked with the rules of an
+        order; what is not allowed is dropped and listed in missing.
+      security:
+        - {}
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SuggestRequest'
+      responses:
+        '200':
+          description: The suggestion; template is empty when none fits
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderSuggestion'
+        '400':
+          description: Invalid body, or intent missing or longer than 2000 characters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Bearer token missing or invalid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: The caller may not order the template, or none at all
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Template not found, or suggestions are not enabled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          description: Body too large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: The language model is unreachable or its answer unusable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: The language model's rate limit or budget is used up, or the identity provider is unreachable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '504':
+          description: No answer within SUGGEST_TIMEOUT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/v1/claim-templates/{name}/order-pr:
     post:
       summary: Order through a GitOps pull request (off by default)
@@ -547,6 +623,65 @@ components:
               items:
                 type: string
           example: {"use_case": {"dev": ["large", "xlarge"], "rke2": ["medium", "large", "xlarge"]}}
+    SuggestRequest:
+      type: object
+      required: [intent]
+      properties:
+        intent:
+          type: string
+          maxLength: 2000
+          example: small Ubuntu VM
+        template:
+          type: string
+          description: Suggest parameters for this template only (optional)
+    OrderSuggestion:
+      type: object
+      required: [apiVersion, kind, template, parameters, provenance, missing, questions, alternatives]
+      properties:
+        apiVersion:
+          type: string
+          example: api.claim-machinery.io/v1alpha1
+        kind:
+          type: string
+          example: OrderSuggestion
+        template:
+          type: string
+          description: Name of the suggested template; empty when none fits
+        parameters:
+          type: object
+          additionalProperties: true
+          description: Valid values, ready for POST .../order together with the missing ones
+        provenance:
+          type: object
+          description: Parameter name -> where its value comes from
+          additionalProperties:
+            type: object
+            required: [source]
+            properties:
+              source:
+                type: string
+                enum: [said, assumed]
+              why:
+                type: string
+                description: The quote from the intent (said) or the model's reason (assumed)
+        missing:
+          type: array
+          items:
+            type: string
+          description: Parameters to ask the orderer for; not in parameters
+        questions:
+          type: array
+          items:
+            type: string
+          description: Questions for the orderer, written by the model
+        alternatives:
+          type: array
+          items:
+            type: string
+          description: Other templates that would fit as well
+        model:
+          type: string
+          description: The model that answered, as the endpoint reports it
     OrderPRRequest:
       type: object
       properties:

@@ -24,6 +24,7 @@ import (
 	"github.com/stuttgart-things/claim-machinery-api/internal/dispatch"
 	"github.com/stuttgart-things/claim-machinery-api/internal/functions"
 	"github.com/stuttgart-things/claim-machinery-api/internal/notify"
+	"github.com/stuttgart-things/claim-machinery-api/internal/suggest"
 )
 
 var serverCmd = &cobra.Command{
@@ -287,6 +288,27 @@ func runServer(cmd *cobra.Command, args []string) error {
 		server.SetDispatch(dispatcher)
 		c := dispatcher.Config()
 		printKV("order-pr", fmt.Sprintf("✅ %s in %s@%s (App %s)", c.Workflow, c.Repo, c.Ref, c.AppID))
+	}
+
+	// --- Suggest (#146) -----------------------------------------------------------
+	suggestCfg, err := suggest.LoadConfig()
+	if err != nil {
+		log.Fatalf("invalid suggest config: %v", err)
+	}
+	suggester, err := suggest.New(suggestCfg)
+	if err != nil {
+		log.Fatalf("invalid suggest config: %v", err)
+	}
+	printSection("💡 Suggest")
+	if suggester == nil {
+		printKV("suggest", "⏸️  off (SUGGEST_LLM_* not set)")
+	} else {
+		server.SetSuggester(suggester)
+		c := suggester.Config()
+		printKV("suggest", fmt.Sprintf("✅ %s at %s (timeout %s)", c.Model, c.BaseURL, c.Timeout))
+		if authenticator == nil {
+			log.Printf("[suggest] order auth is off: anyone who reaches the API can use the language model")
+		}
 	}
 
 	// --- Auto-reload ------------------------------------------------------------

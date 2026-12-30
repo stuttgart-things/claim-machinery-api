@@ -81,6 +81,7 @@ The server loads templates from `tests/profile.yaml` by default and listens on p
 | `/api/v1/whoami` | GET | The bearer token's identity: user ref, roles, the groups they map to, admin, mayOrder, and the templates it may order with their profile (404 while order auth is off) |
 | `/api/v1/claim-templates/{name}/order` | POST | Render a claim with custom parameters |
 | `/api/v1/claim-templates/{name}/order-pr` | POST | Order through a GitOps pull request (off by default, see [Order as PR](#order-as-pr-optional-off-by-default)) |
+| `/api/v1/claim-templates/suggest` | POST | Free text to a suggested template and parameters (off by default, see [Suggest](#suggest-optional-off-by-default)) |
 | `/health` | GET | Health check |
 | `/version` | GET | Build version metadata |
 | `/openapi.yaml` | GET | OpenAPI specification |
@@ -687,6 +688,77 @@ the machine users and roles, release the callers with token support, then set
 `AUTH_OIDC_ISSUER`, `AUTH_OIDC_AUDIENCE`, `AUTH_OIDC_CA_FILE` and
 `AUTH_TRUST_FORWARDED_USER=true` on the cluster. Removing `AUTH_OIDC_ISSUER`
 switches back.
+
+### Suggest (optional, off by default)
+
+`POST /api/v1/claim-templates/suggest` turns a description into a
+**suggestion** for an order (#146). It renders, orders and stores nothing.
+
+```bash
+curl -X POST https://claims.example/api/v1/claim-templates/suggest \
+  -H "Authorization: Bearer $CLAIM_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"intent": "small Ubuntu VM"}'   # optional: "template": "<name>"
+```
+
+```json
+{
+  "apiVersion": "api.claim-machinery.io/v1alpha1",
+  "kind": "OrderSuggestion",
+  "template": "native-vm-labul-proxmox",
+  "parameters": {"os": "ubuntu26", "size": "small"},
+  "provenance": {
+    "os": {"source": "said", "why": "Ubuntu"},
+    "size": {"source": "said", "why": "small"}
+  },
+  "missing": ["name"],
+  "questions": ["What should the VM be called?"],
+  "alternatives": [],
+  "model": "chat-quality"
+}
+```
+
+- `template` is `""` when nothing fits. `alternatives` are other templates that
+  would fit as well.
+- `provenance`: `said` = the intent says so, `why` is the quote (checked against
+  the intent). `assumed` = the model's conclusion, `why` is its reason.
+- `missing` are the parameters to ask the orderer for: required ones without a
+  suggestion, even if they have a default, and ones whose suggested value or
+  default is not allowed. They are not in `parameters`.
+- `why` and `questions` are text from a model: show them as text, never as HTML.
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `SUGGEST_LLM_BASE_URL` | OpenAI-compatible endpoint, e.g. `https://llm.example.com/v1` | - (off) |
+| `SUGGEST_LLM_MODEL` | Model or alias, e.g. `chat-quality` | - |
+| `SUGGEST_LLM_API_KEY_FILE` | File with the key, mounted from a Secret; read on every call | - (no key) |
+| `SUGGEST_TIMEOUT` | Limit for one suggestion (one or two model calls) | `30s` |
+
+The endpoint answers 404 unless base URL and model are set; one without the
+other stops the service. A private CA has to be in the system trust store
+(`SSL_CERT_DIR`). Several providers, fallbacks and budgets belong in a gateway
+behind it, such as LiteLLM.
+
+**Who may use it:** the same login as an order. Only templates the caller may
+order are offered, as their role profile narrows them. Without
+`AUTH_OIDC_ISSUER` it is open to everyone who reaches the API, like ordering.
+
+**What leaves the service:** the intent, name, title, description and tags of
+those templates, and the visible parameters of the chosen one. Never the caller,
+hidden or fixed parameters, those bound to the login, or those the order service
+sets. The intent goes out as written.
+
+**What comes back** is checked with the rules of an order. The model cannot
+choose another template or set a parameter it was not shown. Intent and values
+are logged with `DEBUG` only.
+
+| Status | Meaning |
+|---|---|
+| 400 / 413 | no intent, more than 2000 characters, or no valid JSON / body too large |
+| 401 / 403 | no valid login / no template, or not this one, for the caller |
+| 502 | the endpoint is unreachable or its answer unusable |
+| 503 | the endpoint's rate limit or budget is used up |
+| 504 | no answer within `SUGGEST_TIMEOUT` |
 
 ### Order as PR (optional, off by default)
 

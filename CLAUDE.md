@@ -51,6 +51,7 @@ internal/
   claimtemplate/         Domain model: ClaimTemplate struct, YAML deserialization; spec.xr (xr.go: CheckXR at load, CheckRenderedXR after every render in Server.order); spec.usage (user-facing) and spec.platformUsage (platform-facing, #200) (usage.go: CheckUsage on both at load, placeholders .order/.params/.xr/.live/.cluster, #198)
   notify/                Homerun2 (omni-pitcher) notification sender
   dispatch/              Optional order as PR: GitHub App token + workflow_dispatch of the GitOps order workflow
+  suggest/               Optional suggestions from free text: OpenAI-compatible client, prompts, validation; suggesttest/ is a fake endpoint for tests
   auth/                  Optional order auth: ZITADEL JWT via go-oidc, portal-forwarded identity for UI orders; authtest/ is a fake issuer for tests
   version/               Build metadata (set via ldflags)
 ```
@@ -68,6 +69,7 @@ internal/
 - `GET /api/v1/whoami` - Bearer token identity: userRef, roles, groups, admin, mayOrder; 404 while auth is off (#147)
 - `POST /api/v1/claim-templates/{name}/order` - Render template with `{"parameters": {...}}` body and send the homerun notification; `?notify=false` renders only (#144, render-only clients such as `claims render --stdout`)
 - `POST /api/v1/claim-templates/{name}/order-pr` - Order as PR (#131, `internal/api/orderpr.go`): validates like order, then `workflow_dispatch`es the GitOps repo's `dispatch-order-claim.yaml` through a GitHub App (`internal/dispatch`, fake GitHub in `internal/dispatch/dispatchtest`); 404 unless both `AUTH_OIDC_ISSUER` and `GITHUB_DISPATCH_*` are set; the UI's "Order as PR" button and `/ui/order-pr/{orderID}` polling follow the same gate
+- `POST /api/v1/claim-templates/suggest` - Free text to a suggested template and parameters (#146, `internal/suggest`, handler `internal/api/suggest.go`); 404 unless `SUGGEST_LLM_*` is set; same login as an order; the model only proposes, values go through `CheckParams` on the caller's effective template; nothing is rendered or ordered; intent and values are logged at debug only
 - `GET /health` (liveness, always 200), `GET /ready` (503 while a remote profile that failed at startup is still being retried; the catalog is empty meanwhile, #180), `GET /version`, `GET /docs`, `GET /openapi.yaml`
 - `GET /ui/` - web UI (`internal/api/ui.go`, templates and vendored htmx embedded from `internal/api/ui/`); renders through `Server.order`, the same path as the order endpoint; its Preview button passes `notify=false`, Order sends the homerun notification
 
@@ -96,6 +98,7 @@ Responses use Kubernetes-style format with `apiVersion: api.claim-machinery.io/v
 | `AUTH_TEMPLATES_WITHOUT_ORDER_ROLES` | Who may order a template without `orderRoles`: `any` or `admin` (fail closed), decided in `auth.Config.MayOrder` (#170) | `any` |
 | `AUTH_TRUST_FORWARDED_USER` | UI order accepts sthings-portal's `X-Forwarded-User`/`X-Forwarded-Groups` (never the API) | `false` |
 | `GITHUB_DISPATCH_APP_ID` / `_INSTALLATION_ID` / `_PRIVATE_KEY_FILE` | GitHub App for order as PR; all three, plus `AUTH_OIDC_ISSUER`, turn it on | - (off) |
+| `SUGGEST_LLM_BASE_URL` / `_MODEL` / `_API_KEY_FILE`, `SUGGEST_TIMEOUT` | OpenAI-compatible endpoint for suggestions; base URL and model turn it on | - (off), `30s` |
 | `GITHUB_DISPATCH_REPO` / `_WORKFLOW` / `_REF` / `_API_URL` | Where the order workflow runs | `stuttgart-things/stuttgart-things`, `dispatch-order-claim.yaml`, `main`, `https://api.github.com` |
 
 ## Testing Conventions
