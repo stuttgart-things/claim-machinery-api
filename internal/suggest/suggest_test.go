@@ -140,11 +140,32 @@ func TestSuggestNoneFitsAndAmbiguous(t *testing.T) {
 	b, _ := json.Marshal(got)
 	assert.Contains(t, string(b), `"parameters":{},"provenance":{},"missing":[]`)
 
-	got, err = run(t, suggesttest.New(t, `{"template":"vm","alternatives":["bucket","vm"],"questions":["VM or bucket?"]}`,
+	got, err = run(t, suggesttest.New(t, `{"template":"vm","alternatives":[{"name":"bucket","quote":"storage"},{"name":"vm","quote":"web"}],"questions":["VM or bucket?"]}`,
 		`{"parameters":[{"name":"name","value":"web","source":"said","quote":"web","why":""}],"questions":[]}`), "storage for web", bucket(), vm())
 	require.NoError(t, err)
 	assert.Equal(t, []string{"bucket"}, got.Alternatives)
 	assert.Equal(t, []string{"VM or bucket?"}, got.Questions)
+}
+
+// An alternative needs words of the intent that speak for it and not for the
+// chosen template; without one there is nothing to ask either.
+func TestSuggestAlternativeNeedsAReason(t *testing.T) {
+	for name, alt := range map[string]string{
+		"no quote":          `{"name":"bucket"}`,
+		"bare name":         `"bucket"`,
+		"not in the intent": `{"name":"bucket","quote":"storage"}`,
+		"fits the chosen":   `{"name":"bucket","quote":"VM"}`,
+		"became a value":    `{"name":"bucket","quote":"small VM"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := run(t, suggesttest.New(t, `{"template":"vm","alternatives":[`+alt+`],"questions":["VM or bucket?"]}`,
+				`{"parameters":[{"name":"name","value":"web","source":"said","quote":"web","why":""},{"name":"size","value":"small","source":"said","quote":"small","why":""}],"questions":[]}`), "a small VM called web", bucket(), vm())
+			require.NoError(t, err)
+			assert.Equal(t, "vm", got.Template)
+			assert.Empty(t, got.Alternatives)
+			assert.Empty(t, got.Questions)
+		})
+	}
 }
 
 func TestSuggestBadAnswers(t *testing.T) {
