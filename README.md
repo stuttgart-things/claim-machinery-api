@@ -720,7 +720,7 @@ curl -X POST https://claims.example/api/v1/claim-templates/suggest \
 ```
 
 - `template` is `""` when nothing fits. `alternatives` are other templates that
-  would fit as well.
+  would fit as well, or that have a value for something in `notCovered`.
 - `provenance`: `said` = the intent says so, `why` is the quote (checked against
   the intent). `assumed` = the model's conclusion, `why` is its reason.
 - `missing` are the parameters to ask the orderer for: required ones without a

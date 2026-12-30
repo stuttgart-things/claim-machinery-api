@@ -134,7 +134,38 @@ func (s *Suggester) Suggest(ctx context.Context, intent string, candidates []*cl
 	if len(out.Alternatives) > 0 {
 		out.Questions = texts(append(others.questions, out.Questions...))
 	}
+	for _, t := range candidates {
+		n := t.Metadata.Name
+		if n != out.Template && !slices.Contains(out.Alternatives, n) && offersMore(t, tmpl, out.NotCovered) {
+			out.Alternatives = append(out.Alternatives, n)
+		}
+	}
 	return out, nil
+}
+
+// offersMore: other has an allowed value for something the chosen template has
+// no parameter for, e.g. "podman" (#214). The model chooses before it sees
+// parameters, so it cannot know. Only whole words count, as the value is
+// written.
+func offersMore(other, chosen *claimtemplate.ClaimTemplate, notCovered []string) bool {
+	return slices.ContainsFunc(notCovered, func(quote string) bool {
+		return hasValue(other, quote) && !hasValue(chosen, quote)
+	})
+}
+
+// hasValue: an allowed value of an offered parameter is among the words of the
+// text. Single characters (size "S") and plain numbers say too little.
+func hasValue(t *claimtemplate.ClaimTemplate, text string) bool {
+	in := " " + strings.Join(words(text), " ") + " "
+	for _, p := range offeredParams(t) {
+		for _, v := range p.Enum {
+			w := strings.Join(words(v), " ")
+			if len(w) > 1 && strings.ContainsFunc(w, unicode.IsLetter) && strings.Contains(in, " "+w+" ") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // choice is what else could be meant. Whether it is worth asking shows only
