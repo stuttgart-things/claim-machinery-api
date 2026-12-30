@@ -1,3 +1,10 @@
+## [0.54.2](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.54.1...v0.54.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **suggest:** fewer needless questions, purpose is not a missing field ([#213](https://github.com/stuttgart-things/claim-machinery-api/issues/213)) ([d827dcc](https://github.com/stuttgart-things/claim-machinery-api/commit/d827dcc47481a95b68450486664583ce10605932))
+
 ## [0.54.1](https://github.com/stuttgart-things/claim-machinery-api/compare/v0.54.0...v0.54.1) (2026-12-30)
 
 
