@@ -636,7 +636,7 @@ components:
           description: Suggest parameters for this template only (optional)
     OrderSuggestion:
       type: object
-      required: [apiVersion, kind, template, parameters, provenance, missing, questions, alternatives]
+      required: [apiVersion, kind, template, parameters, provenance, missing, questions, alternatives, notCovered]
       properties:
         apiVersion:
           type: string
@@ -679,9 +679,14 @@ components:
           items:
             type: string
           description: Other templates that would fit as well
+        notCovered:
+          type: array
+          items:
+            type: string
+          description: What the intent asks for but the template has no parameter for, quoted from the intent
         model:
           type: string
-          description: The model that answered, as the endpoint reports it
+          description: The model that answered, as the endpoint reports it (a gateway may report its alias)
     OrderPRRequest:
       type: object
       properties:

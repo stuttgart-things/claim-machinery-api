@@ -29,6 +29,7 @@ func vm() *claimtemplate.ClaimTemplate {
 				{Name: "backup", Type: "boolean", Default: false},
 				{Name: "size", Type: "string", Default: "medium", Enum: []string{"small", "medium", "large"},
 					EnumWhen: map[string]map[string][]string{"use_case": {"dev": {"large"}}}},
+				{Name: "zone", Type: "string", Required: true, Default: "a", Enum: []string{"a", "b"}},
 				{Name: "lab", Type: "string", Default: "fixed-lab", Fixed: true},
 				{Name: "owner", Type: "string", Required: true, Identity: claimtemplate.IdentityOwner, Description: "owner-doc"},
 				{Name: "requested_by", Type: "string", Hidden: true, Identity: claimtemplate.IdentityUser},
@@ -60,17 +61,18 @@ func TestSuggestChoosesAndFills(t *testing.T) {
 			{"name":"size","value":"small","source":"said","quote":"Small","why":"x"},
 			{"name":"os","value":"ubuntu26","source":"said","quote":"Debian","why":"ubuntu is asked for"},
 			{"name":"backup","value":true,"source":"assumed","quote":"","why":"y"}
-		],"questions":["What should the VM be called?"]}`+"\n```")
-	got, err := run(t, llm, "a small  Ubuntu VM", bucket(), vm())
+		],"notCovered":["two weeks","a pony"],"questions":["What should the VM be called?"]}`+"\n```")
+	got, err := run(t, llm, "a small  Ubuntu VM for two weeks", bucket(), vm())
 	require.NoError(t, err)
 	assert.Equal(t, "vm", got.Template)
 	assert.Equal(t, map[string]interface{}{"use_case": "baseos", "size": "small", "os": "ubuntu26", "backup": true}, got.Parameters)
 	assert.Equal(t, suggest.Provenance{Source: "said", Why: "Small"}, got.Provenance["size"])
 	assert.Equal(t, suggest.Provenance{Source: "assumed", Why: "no tools asked for"}, got.Provenance["use_case"])
 	assert.Equal(t, suggest.Provenance{Source: "assumed", Why: "ubuntu is asked for"}, got.Provenance["os"], "a quote that is not in the intent is no quote")
-	assert.Equal(t, []string{"name"}, got.Missing, "required, although it has a default; never owner or hidden ones")
+	assert.Equal(t, []string{"name"}, got.Missing, "required free text, although it has a default; not zone, whose default is a real choice; never owner or hidden ones")
 	assert.Equal(t, []string{"What should the VM be called?"}, got.Questions)
 	assert.Empty(t, got.Alternatives)
+	assert.Equal(t, []string{"two weeks"}, got.NotCovered, "only what the intent says")
 	assert.Equal(t, "answered-by", got.Model)
 
 	reqs := llm.Requests()

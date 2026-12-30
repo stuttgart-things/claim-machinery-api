@@ -698,7 +698,7 @@ switches back.
 curl -X POST https://claims.example/api/v1/claim-templates/suggest \
   -H "Authorization: Bearer $CLAIM_API_TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"intent": "small Ubuntu VM"}'   # optional: "template": "<name>"
+  -d '{"intent": "small Ubuntu VM for two weeks"}'   # optional: "template": "<name>"
 ```
 
 ```json
@@ -714,6 +714,7 @@ curl -X POST https://claims.example/api/v1/claim-templates/suggest \
   "missing": ["name"],
   "questions": ["What should the VM be called?"],
   "alternatives": [],
+  "notCovered": ["two weeks"],
   "model": "chat-quality"
 }
 ```
@@ -723,8 +724,10 @@ curl -X POST https://claims.example/api/v1/claim-templates/suggest \
 - `provenance`: `said` = the intent says so, `why` is the quote (checked against
   the intent). `assumed` = the model's conclusion, `why` is its reason.
 - `missing` are the parameters to ask the orderer for: required ones without a
-  suggestion, even if they have a default, and ones whose suggested value or
-  default is not allowed. They are not in `parameters`.
+  suggestion (free text even if it has a default, such as name `demo`), and ones
+  whose suggested value or default is not allowed. They are not in `parameters`.
+- `notCovered` quotes what the intent asks for but the template cannot do.
+- `model` is what the endpoint reports; LiteLLM reports the alias.
 - `why` and `questions` are text from a model: show them as text, never as HTML.
 
 | Variable | Purpose | Default |

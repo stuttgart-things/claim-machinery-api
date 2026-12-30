@@ -33,7 +33,7 @@ func TestSuggestAPI(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.JSONEq(t, `{"apiVersion":"api.claim-machinery.io/v1alpha1","kind":"OrderSuggestion","template":"cvm",
 		"parameters":{"size":"small"},"provenance":{"size":{"source":"said","why":"small"}},
-		"missing":["vmName"],"questions":["Name?"],"alternatives":[],"model":"answered-by"}`, w.Body.String())
+		"missing":["vmName"],"questions":["Name?"],"alternatives":[],"notCovered":[],"model":"answered-by"}`, w.Body.String())
 	assert.Empty(t, *rendered, "nothing is rendered")
 	expectNoNotification(t, sent)
 

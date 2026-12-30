@@ -48,7 +48,11 @@ type Suggestion struct {
 	Missing      []string `json:"missing"`
 	Questions    []string `json:"questions"`
 	Alternatives []string `json:"alternatives"`
-	// Model is what the endpoint says has answered, to compare models.
+	// NotCovered quotes what the intent asks for but the template has no
+	// parameter for, e.g. a lifetime: said back instead of dropped silently.
+	NotCovered []string `json:"notCovered"`
+	// Model is what the endpoint says has answered; a gateway may name only
+	// its alias.
 	Model string `json:"model,omitempty"`
 }
 
@@ -61,6 +65,7 @@ type templateAnswer struct {
 
 type parameterAnswer struct {
 	Parameters *[]parameterValue `json:"parameters"`
+	NotCovered []string          `json:"notCovered"`
 	Questions  []string          `json:"questions"`
 }
 
@@ -85,6 +90,7 @@ func (s *Suggester) Suggest(ctx context.Context, intent string, candidates []*cl
 		Missing:      []string{},
 		Questions:    []string{},
 		Alternatives: []string{},
+		NotCovered:   []string{},
 	}
 	if len(candidates) == 0 {
 		return nil, errors.New("no candidate templates")
@@ -209,6 +215,11 @@ func (s *Suggester) fill(ctx context.Context, intent string, tmpl *claimtemplate
 			out.Parameters[p.Name] = native(p, v)
 		}
 	}
+	for _, q := range texts(a.NotCovered) {
+		if quoted(q, intent) {
+			out.NotCovered = append(out.NotCovered, q)
+		}
+	}
 	if len(out.Missing) > 0 {
 		out.Questions = texts(append(out.Questions, a.Questions...))
 	}
@@ -240,7 +251,7 @@ func check(tmpl *claimtemplate.ClaimTemplate, offered []claimtemplate.Parameter,
 			break
 		}
 	}
-	active, _ := claimtemplate.ActiveParams(tmpl, values)
+	active, effective := claimtemplate.ActiveParams(tmpl, values)
 	missing := []string{}
 	for _, p := range offered {
 		if !active[p.Name] {
@@ -250,9 +261,11 @@ func check(tmpl *claimtemplate.ClaimTemplate, offered []claimtemplate.Parameter,
 		if _, ok := values[p.Name]; ok {
 			continue
 		}
-		// A required parameter is missing even with a default: a default
-		// such as name "demo" is an example, not the orderer's choice.
-		if p.Required || rejected[p.Name] || fields[p.Name] != "" {
+		// Required free text is missing even with a default: name "demo" is
+		// an example, not the orderer's choice. The default of a list of
+		// allowed values is a real one.
+		open := p.Required && (p.Default == nil || p.AllowedValues(effective) == nil)
+		if open || rejected[p.Name] || fields[p.Name] != "" {
 			missing = append(missing, p.Name)
 		}
 	}
@@ -276,10 +289,15 @@ func offeredParams(t *claimtemplate.ClaimTemplate) []claimtemplate.Parameter {
 
 // provenance keeps "said" only when the quote really is in the intent.
 func provenance(v parameterValue, intent string) Provenance {
-	if q := clean(v.Quote); v.Source == SourceSaid && q != "" && strings.Contains(fold(intent), fold(q)) {
+	if q := clean(v.Quote); v.Source == SourceSaid && quoted(q, intent) {
 		return Provenance{Source: SourceSaid, Why: q}
 	}
 	return Provenance{Source: SourceAssumed, Why: clean(v.Why)}
+}
+
+// quoted: q is not empty and its words are in the intent.
+func quoted(q, intent string) bool {
+	return q != "" && strings.Contains(fold(intent), fold(q))
 }
 
 func fold(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
