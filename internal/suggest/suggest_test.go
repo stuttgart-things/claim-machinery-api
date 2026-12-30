@@ -155,10 +155,11 @@ func TestSuggestAlternativeNeedsAReason(t *testing.T) {
 		"bare name":         `"bucket"`,
 		"not in the intent": `{"name":"bucket","quote":"storage"}`,
 		"fits the chosen":   `{"name":"bucket","quote":"VM"}`,
+		"became a value":    `{"name":"bucket","quote":"small VM"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := run(t, suggesttest.New(t, `{"template":"vm","alternatives":[`+alt+`],"questions":["VM or bucket?"]}`,
-				`{"parameters":[{"name":"name","value":"web","source":"said","quote":"web","why":""}],"questions":[]}`), "a VM called web", bucket(), vm())
+				`{"parameters":[{"name":"name","value":"web","source":"said","quote":"web","why":""},{"name":"size","value":"small","source":"said","quote":"small","why":""}],"questions":[]}`), "a small VM called web", bucket(), vm())
 			require.NoError(t, err)
 			assert.Equal(t, "vm", got.Template)
 			assert.Empty(t, got.Alternatives)

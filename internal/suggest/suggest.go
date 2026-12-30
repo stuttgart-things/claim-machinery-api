@@ -112,9 +112,10 @@ func (s *Suggester) Suggest(ctx context.Context, intent string, candidates []*cl
 		return nil, errors.New("no candidate templates")
 	}
 	tmpl := candidates[0]
+	var others choice
 	if len(candidates) > 1 {
 		var err error
-		if tmpl, err = s.choose(ctx, intent, candidates, out); err != nil {
+		if tmpl, others, err = s.choose(ctx, intent, candidates, out); err != nil {
 			return nil, err
 		}
 		if tmpl == nil {
@@ -125,12 +126,28 @@ func (s *Suggester) Suggest(ctx context.Context, intent string, candidates []*cl
 	if err := s.fill(ctx, intent, tmpl, out); err != nil {
 		return nil, err
 	}
+	for _, alt := range others.alternatives {
+		if speaksAgainst(alt.Quote, intent, tmpl, out.Provenance) {
+			out.Alternatives = append(out.Alternatives, alt.Name)
+		}
+	}
+	if len(out.Alternatives) > 0 {
+		out.Questions = texts(append(others.questions, out.Questions...))
+	}
 	return out, nil
 }
 
-// choose lets the model pick the template; nil when none fits. A name that
-// is no candidate is an error.
-func (s *Suggester) choose(ctx context.Context, intent string, candidates []*claimtemplate.ClaimTemplate, out *Suggestion) (*claimtemplate.ClaimTemplate, error) {
+// choice is what else could be meant. Whether it is worth asking shows only
+// once the chosen template is filled in.
+type choice struct {
+	alternatives []alternative
+	questions    []string
+}
+
+// choose lets the model pick the template; nil when none fits, then out says
+// what to ask. A name that is no candidate is an error.
+func (s *Suggester) choose(ctx context.Context, intent string, candidates []*claimtemplate.ClaimTemplate, out *Suggestion) (*claimtemplate.ClaimTemplate, choice, error) {
+	var others choice
 	type entry struct {
 		Name        string   `json:"name"`
 		Title       string   `json:"title,omitempty"`
@@ -146,36 +163,34 @@ func (s *Suggester) choose(ctx context.Context, intent string, candidates []*cla
 	}
 	user, err := prompt("templates", list, intent)
 	if err != nil {
-		return nil, err
+		return nil, others, err
 	}
 	var a templateAnswer
 	if out.Model, err = s.ask(ctx, choosePrompt, user, &a); err != nil {
-		return nil, err
+		return nil, others, err
 	}
 	if a.Template == nil {
-		return nil, fmt.Errorf("%w: no template field", ErrBadAnswer)
+		return nil, others, fmt.Errorf("%w: no template field", ErrBadAnswer)
 	}
 	for _, alt := range a.Alternatives {
-		n := alt.Name
-		if byName[n] == nil || n == *a.Template || slices.Contains(out.Alternatives, n) {
-			continue
+		known := slices.ContainsFunc(others.alternatives, func(o alternative) bool { return o.Name == alt.Name })
+		if byName[alt.Name] != nil && alt.Name != *a.Template && !known {
+			others.alternatives = append(others.alternatives, alt)
 		}
-		if chosen := byName[*a.Template]; chosen != nil && !speaksAgainst(alt.Quote, intent, chosen) {
-			continue // the model likes to offer every template of a kind
-		}
-		out.Alternatives = append(out.Alternatives, n)
 	}
-	if *a.Template == "" || len(out.Alternatives) > 0 {
-		out.Questions = texts(a.Questions)
-	}
+	others.questions = a.Questions
 	if *a.Template == "" {
-		return nil, nil
+		for _, alt := range others.alternatives {
+			out.Alternatives = append(out.Alternatives, alt.Name)
+		}
+		out.Questions = texts(others.questions)
+		return nil, others, nil
 	}
 	tmpl := byName[*a.Template]
 	if tmpl == nil {
-		return nil, fmt.Errorf("%w: a template that is not on offer", ErrBadAnswer)
+		return nil, others, fmt.Errorf("%w: a template that is not on offer", ErrBadAnswer)
 	}
-	return tmpl, nil
+	return tmpl, others, nil
 }
 
 // fill lets the model propose parameter values and keeps the valid ones.
@@ -242,7 +257,7 @@ func (s *Suggester) fill(ctx context.Context, intent string, tmpl *claimtemplate
 		}
 	}
 	if len(out.Missing) > 0 {
-		out.Questions = texts(append(out.Questions, a.Questions...))
+		out.Questions = texts(a.Questions)
 	}
 	return nil
 }
@@ -322,14 +337,21 @@ func quoted(q, intent string) bool {
 }
 
 // speaksAgainst: the quote is in the intent and has a word that the chosen
-// template does not use to describe itself. "VM" is no reason to offer another
-// template when the chosen one is a VM.
-func speaksAgainst(quote, intent string, chosen *claimtemplate.ClaimTemplate) bool {
+// template does not account for, neither in how it describes itself nor in the
+// values taken from the intent. "small VM" is no reason to offer another
+// template when the chosen one is a VM with a size. The model likes to offer
+// every template of a kind.
+func speaksAgainst(quote, intent string, chosen *claimtemplate.ClaimTemplate, values map[string]Provenance) bool {
 	if !quoted(quote, intent) {
 		return false
 	}
 	m := chosen.Metadata
 	own := words(strings.Join(append([]string{m.Name, m.Title, m.Description}, m.Tags...), " "))
+	for _, v := range values {
+		if v.Source == SourceSaid {
+			own = append(own, words(v.Why)...)
+		}
+	}
 	return slices.ContainsFunc(words(quote), func(w string) bool { return !slices.Contains(own, w) })
 }
 
