@@ -168,6 +168,44 @@ func TestSuggestAlternativeNeedsAReason(t *testing.T) {
 	}
 }
 
+// What the chosen template has no parameter for may be a value of another one,
+// which is then offered (#214): as whole words, and only what the caller may
+// order.
+func TestSuggestAlternativeForWhatIsNotCovered(t *testing.T) {
+	sandbox := bucket()
+	sandbox.Metadata.Name = "sandbox"
+	lettered := bucket()
+	lettered.Spec.Parameters = append(lettered.Spec.Parameters, claimtemplate.Parameter{Name: "plan", Type: "string", Enum: []string{"A", "B"}})
+	narrowed := vm()
+	for i := range narrowed.Spec.Parameters {
+		if narrowed.Spec.Parameters[i].Name == "features" {
+			narrowed.Spec.Parameters[i].Enum = []string{"go"}
+		}
+	}
+	for _, tc := range []struct {
+		name, quote string
+		other       *claimtemplate.ClaimTemplate
+		want        []string
+	}{
+		{"value of another", "with Docker", vm(), []string{"vm"}},
+		{"no value anywhere", "for two weeks", vm(), []string{}},
+		{"part of a word", "dockerized", vm(), []string{}},
+		{"not for this caller", "with Docker", narrowed, []string{}},
+		{"single character", "plan B", lettered, []string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := run(t, suggesttest.New(t, `{"template":"sandbox","alternatives":[],"questions":[]}`,
+				`{"parameters":[{"name":"name","value":"web","source":"said","quote":"web","why":""}],"notCovered":["`+tc.quote+`"],"questions":[]}`),
+				"web "+tc.quote, sandbox, tc.other)
+			require.NoError(t, err)
+			assert.Equal(t, "sandbox", got.Template)
+			assert.Equal(t, tc.want, got.Alternatives)
+			assert.Equal(t, []string{tc.quote}, got.NotCovered, "still said back")
+			assert.Empty(t, got.Questions)
+		})
+	}
+}
+
 func TestSuggestBadAnswers(t *testing.T) {
 	for name, answer := range map[string]string{
 		"prose":             `I would take the vm template.`,

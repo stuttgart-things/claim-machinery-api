@@ -678,7 +678,7 @@ components:
           type: array
           items:
             type: string
-          description: Other templates that would fit as well
+          description: Other templates that would fit as well, or that have a value for something in notCovered
         notCovered:
           type: array
           items:
