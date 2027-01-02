@@ -2,11 +2,11 @@ package main
 
 import (
 	"context"
-	"dagger/dagger/internal/dagger"
+	"dagger/claim-machinery-api/internal/dagger"
 )
 
 // RunApi builds and runs the API as a service with configurable mounts and environment
-func (m *Dagger) RunApi(
+func (m *ClaimMachineryApi) RunApi(
 	ctx context.Context,
 	// Source directory
 	source *dagger.Directory,

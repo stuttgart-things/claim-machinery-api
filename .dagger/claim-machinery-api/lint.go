@@ -2,12 +2,12 @@ package main
 
 import (
 	"context"
-	"dagger/dagger/internal/dagger"
+	"dagger/claim-machinery-api/internal/dagger"
 	"fmt"
 )
 
 // Lint runs the linter on the provided source code and returns a report file
-func (m *Dagger) Lint(
+func (m *ClaimMachineryApi) Lint(
 	ctx context.Context,
 	src *dagger.Directory,
 	// +optional

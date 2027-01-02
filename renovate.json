@@ -10,19 +10,10 @@
     "**/examples/**",
     "**/__tests__/**",
     "**/test/**",
-    "**/__fixtures__/**"
+    "**/__fixtures__/**",
+    ".dagger/**"
   ],
   "packageRules": [
-    {
-      "description": "Dagger module deps are pinned by dagger codegen (dagger develop), not Renovate",
-      "matchFileNames": [
-        ".dagger/go.mod"
-      ],
-      "matchPackageNames": [
-        "go.opentelemetry.io/**"
-      ],
-      "enabled": false
-    },
     {
       "description": "kcl module tags in the profiles: all templates of a module (same depName, every profile) land in one branch/PR. fix(profiles) so semantic-release cuts the API version the clusters pin as CLAIM_MACHINERY_PROFILE_REF. No automerge: every template state is a reviewed PR (#153)",
       "matchManagers": [
@@ -55,6 +46,20 @@
       "datasourceTemplate": "github-tags",
       "packageNameTemplate": "stuttgart-things/kcl",
       "extractVersionTemplate": "^{{{depName}}}-(?<version>\\d+\\.\\d+\\.\\d+)$",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "description": "stuttgart-things/dagger module pins in Taskfile.yaml and the workflows (github.com/stuttgart-things/dagger/<module>@vX.Y.Z). The monorepo is released as one version, so every pin tracks its releases.",
+      "managerFilePatterns": [
+        "/^Taskfile\\.ya?ml$/",
+        "/^\\.github/workflows/[^/]+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "github\\.com/stuttgart-things/dagger/[a-z0-9-]+@(?<currentValue>v\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "stuttgart-things/dagger",
+      "datasourceTemplate": "github-releases",
       "versioningTemplate": "semver"
     }
   ]

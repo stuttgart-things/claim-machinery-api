@@ -1,0 +1,16 @@
+[modules.claim-machinery-api]
+source = ".dagger/claim-machinery-api"
+main = true
+
+[modules.dagger-go-sdk]
+source = "github.com/dagger/go-sdk"
+
+[sdks.go]
+module = "dagger-go-sdk"
+
+[sdks.go.scopes.".dagger/claim-machinery-api"]
+is-module = true
+clients = [
+  "github.com/stuttgart-things/dagger/go@v1.1.0",
+  "github.com/stuttgart-things/dagger/trivy@v1.1.0",
+]

@@ -47,4 +47,4 @@ repos:
           - "--exclude-files"
           - "dev/ansible-run/README.md"
           - "--exclude-files"
-          - "dagger.json"
+          - "dagger.lock"

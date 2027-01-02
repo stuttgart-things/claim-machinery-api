@@ -14,4 +14,4 @@
 
 package main
 
-type Dagger struct{}
+type ClaimMachineryApi struct{}

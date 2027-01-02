@@ -25,9 +25,9 @@ go test -run TestHandlerName ./internal/api/...           # Run a single test
 
 **Lint & Build (via Dagger):**
 ```bash
-dagger call -m .dagger lint --src . export --path=/tmp/lint-report.txt --progress plain
-dagger call -m .dagger build-and-test --src . --progress plain
-dagger call -m .dagger build --src . --bin-name=claim-machinery-api export --path=/tmp/go/build --progress plain
+dagger call -m ./.dagger/claim-machinery-api lint --src . export --path=/tmp/lint-report.txt --progress plain
+dagger call -m ./.dagger/claim-machinery-api build-and-test --src . --progress plain
+dagger call -m ./.dagger/claim-machinery-api build --src . --bin-name=claim-machinery-api export --path=/tmp/go/build --progress plain
 ```
 
 **Task runner (Taskfile.yaml):**
@@ -110,7 +110,7 @@ Responses use Kubernetes-style format with `apiVersion: api.claim-machinery.io/v
 
 ## CI/CD
 
-- **Dagger module** in `.dagger/` provides: `build`, `build-and-test`, `lint`, `test`, `build-image`, `scan-image`, `run-api`
+- **Dagger module** in `.dagger/claim-machinery-api/` provides: `build`, `build-and-test`, `lint`, `test`, `build-image`, `scan-image`, `run-api`
 - **GitHub Actions** in `.github/workflows/` for PR validation and image builds
 - **GoReleaser** (`.goreleaser.yaml`) for multi-platform binary releases
 - **Pre-commit hooks** configured in `.pre-commit-config.yaml` (trailing whitespace, YAML validation, secret detection, shellcheck, hadolint)

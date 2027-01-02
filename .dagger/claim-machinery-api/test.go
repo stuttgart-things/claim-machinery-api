@@ -2,13 +2,13 @@ package main
 
 import (
 	"context"
-	"dagger/dagger/internal/dagger"
+	"dagger/claim-machinery-api/internal/dagger"
 	"fmt"
 	"strconv"
 	"strings"
 )
 
-func (m *Dagger) BuildAndTest(
+func (m *ClaimMachineryApi) BuildAndTest(
 	ctx context.Context,
 	src *dagger.Directory,
 	// +optional
@@ -234,7 +234,7 @@ func testContainer(src *dagger.Directory, goVersion, kclVersion string) *dagger.
 // Test runs `go test` for the provided source directory, with the kcl CLI
 // installed (the version of the runtime image), so the OCI render tests run
 // too. CI calls it on every PR (#164).
-func (m *Dagger) Test(
+func (m *ClaimMachineryApi) Test(
 	ctx context.Context,
 	src *dagger.Directory,
 	// Go version to use for testing
@@ -258,7 +258,7 @@ func (m *Dagger) Test(
 
 // TestReport runs `go test` like Test and returns its output, also when the
 // tests fail, as a file for export
-func (m *Dagger) TestReport(
+func (m *ClaimMachineryApi) TestReport(
 	ctx context.Context,
 	src *dagger.Directory,
 	// +optional

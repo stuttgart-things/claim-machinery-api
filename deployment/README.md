@@ -249,11 +249,11 @@ kcl run main.k \
   -o /tmp/manifests.yaml
 
 # Apply manifests using Dagger with params
-dagger -m github.com/stuttgart-things/blueprints/kubernetes-deployment@v1.44.0 call \
+dagger call -m github.com/stuttgart-things/blueprints/kubernetes-deployment@v4.0.0 \
   apply-manifests \
   --source-files "/tmp/manifests.yaml" \
   --namespace production \
-  --kube-config env:KUBECONFIG \
+  --kube-config env://KUBECONFIG \
   --progress plain
 ```
 
@@ -293,11 +293,11 @@ kcl run main.k \
   -o /tmp/manifests.yaml
 
 # Apply with Dagger
-dagger -m github.com/stuttgart-things/blueprints/kubernetes-deployment@v1.44.0 call \
+dagger call -m github.com/stuttgart-things/blueprints/kubernetes-deployment@v4.0.0 \
   apply-manifests \
   --source-files "/tmp/manifests.yaml" \
   --namespace production \
-  --kube-config env:KUBECONFIG \
+  --kube-config env://KUBECONFIG \
   --progress plain
 ```
 
@@ -305,11 +305,11 @@ dagger -m github.com/stuttgart-things/blueprints/kubernetes-deployment@v1.44.0 c
 
 ```bash
 # Apply manifests directly from URLs
-dagger -m github.com/stuttgart-things/blueprints/kubernetes-deployment@v1.44.0 call \
+dagger call -m github.com/stuttgart-things/blueprints/kubernetes-deployment@v4.0.0 \
   apply-manifests \
   --source-urls "https://raw.githubusercontent.com/stuttgart-things/claim-machinery-api/main/deployment/manifests.yaml" \
   --namespace default \
-  --kube-config env:KUBECONFIG \
+  --kube-config env://KUBECONFIG \
   --progress plain
 ```
 
@@ -317,12 +317,12 @@ dagger -m github.com/stuttgart-things/blueprints/kubernetes-deployment@v1.44.0 c
 
 ```bash
 # Apply all YAML files from a directory
-dagger -m github.com/stuttgart-things/blueprints/kubernetes-deployment@v1.44.0 call \
+dagger call -m github.com/stuttgart-things/blueprints/kubernetes-deployment@v4.0.0 \
   apply-manifests \
   --source-files "deployment/" \
   --manifest-pattern "*.yaml" \
   --namespace default \
-  --kube-config env:KUBECONFIG \
+  --kube-config env://KUBECONFIG \
   --progress plain
 ```
 
@@ -330,12 +330,12 @@ dagger -m github.com/stuttgart-things/blueprints/kubernetes-deployment@v1.44.0 c
 
 ```bash
 # Delete manifests using operation flag
-dagger -m github.com/stuttgart-things/blueprints/kubernetes-deployment@v1.44.0 call \
+dagger call -m github.com/stuttgart-things/blueprints/kubernetes-deployment@v4.0.0 \
   apply-manifests \
   --source-files "/tmp/manifests.yaml" \
   --operation delete \
   --namespace production \
-  --kube-config env:KUBECONFIG \
+  --kube-config env://KUBECONFIG \
   --progress plain
 ```
 
@@ -348,7 +348,7 @@ dagger -m github.com/stuttgart-things/blueprints/kubernetes-deployment@v1.44.0 c
 | `--manifest-pattern` | `*.yaml` | Glob pattern for matching manifest files |
 | `--operation` | `apply` | Kubernetes operation (`apply` or `delete`) |
 | `--namespace` | `default` | Target Kubernetes namespace |
-| `--kube-config` | - | Kubeconfig secret (use `env:KUBECONFIG` for environment variable) |
+| `--kube-config` | - | Kubeconfig secret (use `env://KUBECONFIG` for environment variable) |
 
 ## Kustomize Base Rendering
 

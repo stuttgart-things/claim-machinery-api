@@ -2,11 +2,11 @@ package main
 
 import (
 	"context"
-	"dagger/dagger/internal/dagger"
+	"dagger/claim-machinery-api/internal/dagger"
 )
 
 // BuildBaseImage creates a base image with KCL pre-installed
-func (m *Dagger) BuildBaseImage(ctx context.Context, platform dagger.Platform) (*dagger.Container, error) {
+func (m *ClaimMachineryApi) BuildBaseImage(ctx context.Context, platform dagger.Platform) (*dagger.Container, error) {
 	return dag.Container(dagger.ContainerOpts{Platform: platform}).
 			From("ghcr.io/kcl-lang/kcl:v0.13.3").
 			WithExec([]string{"kcl", "--version"}), // Verify KCL is available
@@ -14,7 +14,7 @@ func (m *Dagger) BuildBaseImage(ctx context.Context, platform dagger.Platform) (
 }
 
 // BuildImageWithKCL builds the complete application image with KCL and optionally pushes it
-func (m *Dagger) BuildImageWithKCL(
+func (m *ClaimMachineryApi) BuildImageWithKCL(
 	ctx context.Context,
 	// Source directory
 	source *dagger.Directory,
