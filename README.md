@@ -1101,7 +1101,7 @@ Notifications are sent asynchronously and never block the API response. On failu
 go test ./...
 ```
 
-Tests that render from an OCI source (`TestOrderClaim`, `TestRenderKCLFromOCI*`) need the `kcl` CLI on `PATH` and access to ghcr.io; without `kcl` they are skipped with that reason. CI runs all tests with `kcl` installed: `dagger call -m .dagger test --src . --progress plain`.
+Tests that render from an OCI source (`TestOrderClaim`, `TestRenderKCLFromOCI*`) need the `kcl` CLI on `PATH` and access to ghcr.io; without `kcl` they are skipped with that reason. CI runs all tests with `kcl` installed: `dagger call -m ./.dagger/claim-machinery-api test --src . --progress plain`.
 
 </details>
 
@@ -1158,10 +1158,10 @@ This project uses [Dagger](https://dagger.io) for reproducible builds, tests, an
 
 ```bash
 # Run tests
-dagger call -m .dagger build-and-test --src . --progress plain
+dagger call -m ./.dagger/claim-machinery-api build-and-test --src . --progress plain
 
 # Build container image and push to ttl.sh
-dagger call -m .dagger build-image \
+dagger call -m ./.dagger/claim-machinery-api build-image \
   --src . \
   --repo ttl.sh/claim-machinery-api-test \
   --push true \
@@ -1169,13 +1169,13 @@ dagger call -m .dagger build-image \
   --progress plain
 
 # Scan existing image
-dagger call -m .dagger scan-image \
+dagger call -m ./.dagger/claim-machinery-api scan-image \
   --image-ref ttl.sh/my-app:latest \
   --severity "HIGH,CRITICAL" \
   export --path /tmp/scan-report.json
 ```
 
-Full documentation: [.dagger/README.md](.dagger/README.md)
+Full documentation: [.dagger/claim-machinery-api/README.md](.dagger/claim-machinery-api/README.md)
 
 </details>
 

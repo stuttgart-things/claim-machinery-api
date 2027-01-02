@@ -51,7 +51,7 @@ On **pull requests**, the same lint, build, test, and image-scan steps run but i
 
 ## Dagger Functions
 
-All CI steps run inside [Dagger](https://dagger.io) containers for reproducibility. The module is defined in `.dagger/`.
+All CI steps run inside [Dagger](https://dagger.io) containers for reproducibility. The module is defined in `.dagger/claim-machinery-api/`.
 
 | Function | Purpose | Source |
 |----------|---------|--------|
@@ -175,7 +175,7 @@ The Release workflow renders this module with `tests/kcl-deploy-profile.yaml` pa
 To apply this CI/CD pattern to a new Go/KCL microservice:
 
 1. **Copy workflows** from `.github/workflows/` — update image repo and project name
-2. **Copy `.dagger/`** module — adjust build, test, and image functions as needed
+2. **Copy `.dagger/claim-machinery-api/`** module — adjust build, test, and image functions as needed
 3. **Copy `Taskfile.yaml`** — update vars (`GO_MODULE`, `KUSTOMIZE_OCI_REPO`, etc.)
 4. **Copy `.goreleaser.yaml`** — update binary name and ldflags paths
 5. **Copy `.pre-commit-config.yaml`** and `.releaserc.json`

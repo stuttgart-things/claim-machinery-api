@@ -2,6 +2,8 @@
 
 This Dagger module provides automated build, test, and deployment pipelines for the Claim Machinery API.
 
+It needs Dagger 1.0 or later. Run the commands from the root of the repository.
+
 ## 📋 Available Functions
 
 ### `build-and-test`
@@ -15,16 +17,16 @@ Builds the API binary and runs integration tests against a running instance.
 
 **Usage:**
 ```bash
-dagger call -m .dagger build-and-test \
+dagger call -m ./.dagger/claim-machinery-api build-and-test \
   --src . \
   --progress plain
 ```
 
 **Optional Parameters:**
 ```bash
-dagger call -m .dagger build-and-test \
+dagger call -m ./.dagger/claim-machinery-api build-and-test \
   --src . \
-  --goVersion 1.25.5 \
+  --go-version 1.25.5 \
   --os linux \
   --arch amd64 \
   --port 8080 \
@@ -38,7 +40,7 @@ Compiles the Go binary and exports it to the host filesystem.
 
 **Usage:**
 ```bash
-dagger call -m .dagger build \
+dagger call -m ./.dagger/claim-machinery-api build \
   --src "." \
   export --path=/tmp/go/build/claim-machinery-api/ \
   --progress plain
@@ -46,13 +48,13 @@ dagger call -m .dagger build \
 
 **Optional Parameters:**
 ```bash
-dagger call -m .dagger build \
+dagger call -m ./.dagger/claim-machinery-api build \
   --src "." \
-  --goVersion 1.25.5 \
+  --go-version 1.25.5 \
   --os linux \
   --arch amd64 \
-  --goMainFile main.go \
-  --binName claim-machinery-api \
+  --go-main-file main.go \
+  --bin-name claim-machinery-api \
   --variant bookworm \
   export --path=/tmp/go/build/claim-machinery-api/ \
   --progress plain
@@ -65,7 +67,7 @@ Run static Go lint and export the report.
 
 **Usage:**
 ```bash
-dagger call -m .dagger lint \
+dagger call -m ./.dagger/claim-machinery-api lint \
   --src . \
   export --path=/tmp/lint-report.txt \
   --progress plain
@@ -78,7 +80,7 @@ Run `go test` with configurable `goVersion`, `testArg` and `kclVersion` in a Go 
 
 **Usage:**
 ```bash
-dagger call -m .dagger test \
+dagger call -m ./.dagger/claim-machinery-api test \
   --src . \
   --go-version 1.27.3 \
   --test-arg "./..." \
@@ -90,7 +92,7 @@ Run `go test` like `test` and export the output as a file, also when tests fail 
 
 **Usage:**
 ```bash
-dagger call -m .dagger test-report \
+dagger call -m ./.dagger/claim-machinery-api test-report \
   --src . \
   --go-version 1.27.3 \
   --test-arg "./..." \
@@ -113,7 +115,7 @@ Builds a container image using ko and optionally scans it for vulnerabilities.
 **Usage (Build Only):**
 ```bash
 # Build without pushing (local OCI layout)
-dagger call -m .dagger build-image \
+dagger call -m ./.dagger/claim-machinery-api build-image \
   --src . \
   --repo ko.local/claim-machinery-api \
   --push false \
@@ -123,25 +125,25 @@ dagger call -m .dagger build-image \
 **Usage (Build & Push):**
 ```bash
 # Push to ttl.sh (no auth required, 1h TTL)
-dagger call -m .dagger build-image \
+dagger call -m ./.dagger/claim-machinery-api build-image \
   --src . \
   --repo ttl.sh/claim-machinery-api-test \
   --push true \
   --progress plain
 
 # Push to GitHub Container Registry
-dagger call -m .dagger build-image \
+dagger call -m ./.dagger/claim-machinery-api build-image \
   --src . \
   --repo ghcr.io/stuttgart-things/claim-machinery-api \
   --push true \
-  --token env:GITHUB_TOKEN \
+  --token env://GITHUB_TOKEN \
   --progress plain
 ```
 
 **Usage (Build, Push & Scan):**
 ```bash
 # Build, push and scan for vulnerabilities
-dagger call -m .dagger build-image \
+dagger call -m ./.dagger/claim-machinery-api build-image \
   --src . \
   --repo ttl.sh/claim-machinery-api-test \
   --push true \
@@ -175,14 +177,14 @@ Builds the API container image (using KCL) and runs it as a service with a mount
 
 **Usage:**
 ```bash
-dagger call -m .dagger run-api \
+dagger call -m ./.dagger/claim-machinery-api run-api \
   --source . \
   --profile-file tests/profile.yaml \
   up --progress plain
 ```
 
 ```bash
-dagger call -m .dagger run-api \
+dagger call -m ./.dagger/claim-machinery-api run-api \
   --source "https://github.com/stuttgart-things/claim-machinery-api#main" \
   --profile-file tests/profile.yaml \
   up --progress plain
@@ -190,7 +192,7 @@ dagger call -m .dagger run-api \
 
 **Optional Parameters:**
 ```bash
-dagger call -m .dagger run-api \
+dagger call -m ./.dagger/claim-machinery-api run-api \
   --source . \
   --profile-file tests/profile.yaml \
   --profile-file-name custom-profile.yaml \
@@ -224,17 +226,17 @@ Scans a container image for vulnerabilities using Trivy.
 **Usage:**
 ```bash
 # Scan a public image
-dagger call -m .dagger scan-image \
+dagger call -m ./.dagger/claim-machinery-api scan-image \
   --image-ref ttl.sh/claim-machinery-api:latest \
   --severity "HIGH,CRITICAL" \
   export --path /tmp/scan-report.json \
   --progress plain
 
 # Scan a private image
-dagger call -m .dagger scan-image \
+dagger call -m ./.dagger/claim-machinery-api scan-image \
   --image-ref ghcr.io/org/private-app:v1.0.0 \
-  --registry-user env:GITHUB_USER \
-  --registry-password env:GITHUB_TOKEN \
+  --registry-user env://GITHUB_USER \
+  --registry-password env://GITHUB_TOKEN \
   --severity "MEDIUM,HIGH,CRITICAL" \
   export --path /tmp/scan-report.json \
   --progress plain
@@ -255,18 +257,18 @@ dagger call -m .dagger scan-image \
 
 ### Run Tests (Recommended for CI/CD)
 ```bash
-dagger call -m .dagger build-and-test --src . --progress plain
+dagger call -m ./.dagger/claim-machinery-api build-and-test --src . --progress plain
 ```
 
 ### Build Binary Only
 ```bash
-dagger call -m .dagger build --src . export --path=/tmp/go/build/
+dagger call -m ./.dagger/claim-machinery-api build --src . export --path=/tmp/go/build/
 ```
 
 ### Build & Push Container Image
 ```bash
 # Quick test with ttl.sh (expires in 1h)
-dagger call -m .dagger build-image \
+dagger call -m ./.dagger/claim-machinery-api build-image \
   --src . \
   --repo ttl.sh/claim-machinery-api-$(openssl rand -hex 4) \
   --push true \
@@ -274,12 +276,12 @@ dagger call -m .dagger build-image \
   --progress plain
 
 # Production release to GHCR
-dagger call -m .dagger build-image \
+dagger call -m ./.dagger/claim-machinery-api build-image \
   --src . \
   --repo ghcr.io/stuttgart-things/claim-machinery-api \
   --push true \
   --scan true \
-  --token env:GITHUB_TOKEN \
+  --token env://GITHUB_TOKEN \
   --progress plain
 ```
 
@@ -349,13 +351,15 @@ The `build-and-test` function provides colored, formatted output:
 ## 📝 Module Structure
 
 ```
-.dagger/
+.dagger/claim-machinery-api/
 ├── main.go          # Module definition
 ├── build.go         # Binary build functions
 ├── image.go         # Container image build & scan functions
 ├── test.go          # Test & integration functions
 ├── lint.go          # Linting functions
-├── dagger.gen.go    # Generated code (auto-generated)
+├── dagger.gen.go    # Generated code, do not edit (`dagger generate -y`)
+├── internal/        # Generated code, do not edit
+├── dagger-module.toml  # Module definition and dependencies
 ├── go.mod           # Go module definition
 └── README.md        # This file
 ```
@@ -367,11 +371,11 @@ The `build-and-test` function provides colored, formatted output:
 ### Build for Different Architectures
 ```bash
 # ARM64 build
-dagger call -m .dagger build --src . --arch arm64 \
+dagger call -m ./.dagger/claim-machinery-api build --src . --arch arm64 \
   export --path=/tmp/go/build/
 
 # Windows executable
-dagger call -m .dagger build --src . --os windows --arch amd64 \
+dagger call -m ./.dagger/claim-machinery-api build --src . --os windows --arch amd64 \
   export --path=/tmp/go/build/
 ```
 
@@ -380,7 +384,7 @@ dagger call -m .dagger build --src . --os windows --arch amd64 \
 **Development/Testing:**
 ```bash
 # Quick build & push to ttl.sh (1h expiration, no auth)
-dagger call -m .dagger build-image \
+dagger call -m ./.dagger/claim-machinery-api build-image \
   --src . \
   --repo ttl.sh/test-$(openssl rand -hex 4) \
   --push true \
@@ -391,20 +395,20 @@ dagger call -m .dagger build-image \
 **Production Release:**
 ```bash
 # Build, scan and push to GHCR
-dagger call -m .dagger build-image \
+dagger call -m ./.dagger/claim-machinery-api build-image \
   --src . \
   --repo ghcr.io/stuttgart-things/claim-machinery-api \
   --push true \
   --scan true \
   --scan-severity "CRITICAL" \
-  --token env:GITHUB_TOKEN \
+  --token env://GITHUB_TOKEN \
   --progress plain
 ```
 
 **Scan Existing Image:**
 ```bash
 # Audit a deployed image
-dagger call -m .dagger scan-image \
+dagger call -m ./.dagger/claim-machinery-api scan-image \
   --image-ref ghcr.io/stuttgart-things/claim-machinery-api:v1.0.0 \
   --severity "MEDIUM,HIGH,CRITICAL" \
   export --path /tmp/audit-report.json \
@@ -413,7 +417,7 @@ dagger call -m .dagger scan-image \
 
 ### Custom Build with Linker Flags
 ```bash
-dagger call -m .dagger build --src . \
+dagger call -m ./.dagger/claim-machinery-api build --src . \
   --ldflags "-X main.Version=v1.0.0 -X main.BuildTime=$(date)" \
   export --path=/tmp/go/build/
 ```
@@ -449,4 +453,4 @@ dagger call -m .dagger build --src . \
 
 - [Dagger Documentation](https://docs.dagger.io)
 - [Go Build Reference](https://golang.org/doc/install)
-- Claim Machinery API: [../README.md](../README.md)
+- Claim Machinery API: [../../README.md](../../README.md)

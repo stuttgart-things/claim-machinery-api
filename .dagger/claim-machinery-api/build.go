@@ -2,11 +2,11 @@ package main
 
 import (
 	"context"
-	"dagger/dagger/internal/dagger"
+	"dagger/claim-machinery-api/internal/dagger"
 )
 
 // Build builds the Go application binary with specified parameters
-func (m *Dagger) Build(
+func (m *ClaimMachineryApi) Build(
 	ctx context.Context,
 	src *dagger.Directory,
 	// +optional
